@@ -60,6 +60,7 @@ export {
     androidShellService,
     hasAndroidShell,
 } from './android-shell';
+export { installAndroidVideo, isAndroidVideo } from './android-video';
 export {
     createProviderGateway,
     deviceServiceLocator,

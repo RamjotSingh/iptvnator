@@ -1,4 +1,5 @@
 import { Media, Playback, Progress } from '@iptvnator/tv/util';
+import { installAndroidVideo, isAndroidVideo } from './android-video';
 import { tvLog } from './tv-log';
 
 /** The stream's file type from its path, never the address itself. */
@@ -42,6 +43,8 @@ export class NativePlayer {
     private restoreTimer?: ReturnType<typeof setInterval>;
     private generation = 0;
     private handlers: Record<string, () => void>;
+    /** Undoes the Android shell's native-player stand-in; a no-op elsewhere. */
+    private removeAndroidVideo: () => void;
     constructor(
         readonly video: HTMLVideoElement,
         private save: (progress: Progress) => Promise<void>,
@@ -54,6 +57,7 @@ export class NativePlayer {
         ) => void = failure,
         private onPlaying: (item: Media) => void = () => undefined
     ) {
+        this.removeAndroidVideo = installAndroidVideo(video);
         this.handlers = {
             playing: () => {
                 const source = this.video.getAttribute('src')
@@ -169,7 +173,8 @@ export class NativePlayer {
         } catch {
             // Keep the native URL handling for sources without a known format.
         }
-        if (!hls) {
+        // The Android shell's native player recognizes HLS itself.
+        if (!hls || isAndroidVideo(this.video)) {
             this.video.src = url;
             return;
         }
@@ -349,6 +354,7 @@ export class NativePlayer {
         Object.keys(this.handlers).forEach((name) =>
             this.video.removeEventListener(name, this.handlers[name])
         );
+        this.removeAndroidVideo();
         document.removeEventListener('visibilitychange', this.visibility);
         window.removeEventListener('pagehide', this.visibility);
     }

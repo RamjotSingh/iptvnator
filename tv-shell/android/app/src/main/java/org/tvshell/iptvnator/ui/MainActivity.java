@@ -128,6 +128,8 @@ public class MainActivity extends ComponentActivity {
     private WebChromeClient.CustomViewCallback customViewCallback;
     private Prefs prefs;
     private TvShellServer server;
+    /** The TV app's Media3 player behind the WebView; null outside TV devices. */
+    private EmbeddedPlayer embeddedPlayer;
     private long menuDownAt;
     private boolean menuLongPressFired;
     private String lastOfferedUrl;
@@ -248,6 +250,7 @@ public class MainActivity extends ComponentActivity {
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setUserAgentString(s.getUserAgentString() + " IPTVnator/" + versionName());
         webView.setBackgroundColor(Color.BLACK);
+        if (tvDevice) embeddedPlayer = new EmbeddedPlayer(this, root, webView);
         webView.setFocusable(true);
         webView.setFocusableInTouchMode(true);
         webView.setWebViewClient(new WebViewClient() {
@@ -374,6 +377,13 @@ public class MainActivity extends ComponentActivity {
         });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
+            public Bitmap getDefaultVideoPoster() {
+                // The TV app's <video> only marks where the native player draws behind the page;
+                // WebView's grey play-button placeholder would cover the picture.
+                return tvDevice ? Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) : super.getDefaultVideoPoster();
+            }
+
+            @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (activeOrigin == null || !HostedOrigin.sameOrigin(activeOrigin, view.getUrl())) {
                     callback.onReceiveValue(null);
@@ -451,6 +461,7 @@ public class MainActivity extends ComponentActivity {
             recreate();
             return;
         }
+        if (embeddedPlayer != null) embeddedPlayer.reset();
         errorPanel.setVisibility(View.GONE);
         splash.setVisibility(View.VISIBLE);
         pageReady = false;
@@ -984,6 +995,11 @@ public class MainActivity extends ComponentActivity {
     }
 
     // --------------------------------------------------------- callbacks
+    /** A {@code ["media", ...]} command of the TV app's player (see {@link EmbeddedPlayer}). */
+    void embeddedMedia(List<?> args) {
+        if (embeddedPlayer != null) embeddedPlayer.handle(args);
+    }
+
     void onWebAppReady() {
         pageReady = true;
         updateNativePlaybackAvailability();
@@ -1436,6 +1452,7 @@ public class MainActivity extends ComponentActivity {
             js("(function(){if(window.__tvShell && typeof window.__tvShell.setForeground === 'function'){window.__tvShell.setForeground(false);}else{document.querySelectorAll('video,audio').forEach(function(media){media.pause();});}})()");
             webView.onPause();
         }
+        if (embeddedPlayer != null) embeddedPlayer.onPause();
         super.onPause();
     }
 
@@ -1514,6 +1531,10 @@ public class MainActivity extends ComponentActivity {
         if (accessBridge != null) accessBridge.close();
         handler.removeCallbacks(readyWatchdog);
         handler.removeCallbacks(loadRetry);
+        if (embeddedPlayer != null) {
+            embeddedPlayer.release();
+            embeddedPlayer = null;
+        }
         if (webView != null) {
             webView.loadUrl("about:blank");
             root.removeView(webView); // destroy() must not run on an attached WebView

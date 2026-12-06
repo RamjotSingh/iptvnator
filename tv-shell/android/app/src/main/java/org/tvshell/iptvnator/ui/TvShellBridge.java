@@ -71,6 +71,9 @@ final class TvShellBridge {
                     activity.setKeepScreenOn((Boolean) args.get(1));
                 }
                 break;
+            case "media":
+                activity.embeddedMedia(args);
+                break;
             case "exitApp":
                 activity.finishAffinity();
                 break;

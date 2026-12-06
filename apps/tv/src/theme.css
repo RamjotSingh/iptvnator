@@ -1076,6 +1076,15 @@ main.live-page {
     height: 100vh !important;
     z-index: 20;
 }
+/*
+ * Android TV: the shell draws the video behind the page (android-video.ts),
+ * so nothing may paint under the picture while it shows.
+ */
+:root[data-native-video],
+:root[data-native-video] .native-player,
+:root[data-native-video] .preview-placeholder {
+    background: transparent;
+}
 .player-controls {
     position: absolute;
     left: 0;
