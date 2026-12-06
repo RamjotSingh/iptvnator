@@ -27,6 +27,7 @@ import org.tvshell.iptvnator.LayoutPolicy;
 import org.tvshell.iptvnator.Prefs;
 import org.tvshell.iptvnator.R;
 import org.tvshell.iptvnator.ShellApp;
+import org.tvshell.iptvnator.backend.TvAppSite;
 import org.tvshell.iptvnator.server.TvShellServer;
 
 import java.util.List;
@@ -434,6 +435,7 @@ public class SettingsActivity extends Activity {
         if (server != null && ShellApp.onFallbackPort()) port += " (temporary, saved data on " + prefs.serverPort() + ")";
         return getString(R.string.diagnostics, chrome, webViewPackage, Build.MODEL, Build.VERSION.RELEASE,
             port, MainActivity.screenInfo(this) + ", layout "
-                + (prefs.useTvLayout(this) ? "TV (" + prefs.layoutWidth() + ")" : "Touch")) + "\n" + ua;
+                + (tvDevice ? "TV app (" + TvAppSite.LAYOUT_WIDTH + ")"
+                    : prefs.useTvLayout(this) ? "TV (" + prefs.layoutWidth() + ")" : "Touch")) + "\n" + ua;
     }
 }

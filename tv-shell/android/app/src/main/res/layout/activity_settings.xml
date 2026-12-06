@@ -21,6 +21,16 @@
             android:textSize="26sp"
             android:textStyle="bold" />
 
+        <!-- TV devices open the TV app, which has its own settings: the browser
+             app's connection, layout and player settings stay inflated for the
+             code SettingsActivity shares with phones, but are not shown. -->
+        <LinearLayout
+            android:id="@+id/browser_app_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
         <TextView style="@style/SettingsSection" android:text="@string/connection_title" />
         <TextView style="@style/SettingsHint" android:text="@string/connection_hint" />
         <EditText android:id="@+id/host_address" android:layout_width="match_parent"
@@ -122,6 +132,7 @@
             style="@style/SettingsHint"
             android:text="@string/no_external_player"
             android:visibility="gone" />
+        </LinearLayout>
 
         <TextView
             style="@style/SettingsSection"
@@ -130,7 +141,8 @@
         <CheckBox
             android:id="@+id/native_playback"
             style="@style/SettingsRadio"
-            android:text="@string/setting_native_playback" />
+            android:text="@string/setting_native_playback"
+            android:visibility="gone" />
 
         <CheckBox
             android:id="@+id/web_debug"
