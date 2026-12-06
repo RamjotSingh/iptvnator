@@ -97,8 +97,9 @@ tasks.register('buildMedia3Ffmpeg', Exec) {
     }
 }
 // Local builds on a host that cannot run the script (Windows) may leave the extension
-// out. Media3 then uses the device's own decoders only: AC-3 that the device cannot
-// decode stays silent in the built-in player. CI and release builds keep the extension.
+// out. Media3 then uses the device's own decoders only: a stream whose only audio is AC-3
+// the device cannot decode stops with an unsupported-track error in the built-in players.
+// CI and release builds keep the extension.
 if ((findProperty('tvshellSkipFfmpeg') ?: 'false').toString().toBoolean()) {
     logger.warn('tvshellSkipFfmpeg: building without the Media3 FFmpeg audio extension.')
 } else {

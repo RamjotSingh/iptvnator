@@ -409,9 +409,10 @@ includes the matching FFmpeg source archive with its artifacts.
 
 That script runs on macOS and Linux only. On Windows, or for any local build
 that can do without the extension, add `-PtvshellSkipFfmpeg=true` to the Gradle
-command; the build then needs no NDK. Such a build plays audio only with the
-device's own decoders, so AC-3 the device cannot decode stays silent in the
-built-in player. The workflow always builds the extension.
+command; the build then needs no NDK. Such a build decodes audio only with the
+device's own decoders: a stream whose only audio is AC-3 the device cannot
+decode stops with an unsupported-track error in the built-in players. The
+workflow always builds the extension.
 
 ## Installing on a Fire TV stick
 

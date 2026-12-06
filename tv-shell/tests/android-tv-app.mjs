@@ -3,6 +3,9 @@
  * ANDROID_HOME=/path/to/sdk node tv-shell/tests/android-tv-app.mjs emulator-5554
  * TVSHELL_TEST_MOVIES sets the synthetic movie list's length (default 200000, about 70 MB:
  * more than the shell could hold whole, so only a relayed list loads).
+ * Covers the token gateway, relayed lists, playlist conversion, Media3 playback (HLS, also behind
+ * an address without .m3u8, MPEG-TS, a stream that ends, a refused address), keys, Diagnostics
+ * and exit.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -44,6 +47,9 @@ try {
         join(fixtures, 'synthetic.m3u8')]);
     execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-i', mp4, '-c', 'copy', '-f', 'mpegts',
         join(fixtures, 'synthetic.ts')]);
+    // A channel whose stream ends after four seconds.
+    execFileSync('ffmpeg', ['-nostdin', '-loglevel', 'error', '-i', mp4, '-t', '4', '-c', 'copy', '-f', 'mpegts',
+        join(fixtures, 'short.ts')]);
 
     const movieList = gzipSync(Buffer.from(JSON.stringify(Array.from({ length: movies }, (_, i) => ({
         num: i + 1,
@@ -115,9 +121,21 @@ try {
         if (url.pathname === '/synthetic.m3u') {
             const base = `http://127.0.0.1:${provider.address().port}`;
             res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' });
-            return res.end(`#EXTM3U\n#EXTINF:-1 tvg-id="synthetic-ts" group-title="Synthetic",Synthetic TS Channel\n${base}/media/synthetic.ts\n`);
+            return res.end([
+                '#EXTM3U',
+                '#EXTINF:-1 tvg-id="synthetic-ts" group-title="Synthetic",Synthetic TS Channel',
+                `${base}/media/synthetic.ts`,
+                '#EXTINF:-1 group-title="Synthetic",Synthetic HLS Without Extension',
+                `${base}/media/hls-stream`,
+                '#EXTINF:-1 group-title="Synthetic",Synthetic Short Channel',
+                `${base}/media/short.ts`,
+                '#EXTINF:-1 group-title="Synthetic",Synthetic RTSP Channel',
+                'rtsp://stream.example/synthetic',
+                '',
+            ].join('\n'));
         }
-        if (url.pathname.startsWith('/live/') && name.endsWith('.m3u8'))
+        // An HLS manifest behind an address without .m3u8, as some portals serve them.
+        if ((url.pathname.startsWith('/live/') && name.endsWith('.m3u8')) || url.pathname === '/media/hls-stream')
             return file(req, res, join(fixtures, 'synthetic.m3u8'), 'application/vnd.apple.mpegurl');
         if (name.endsWith('.ts') && existsSync(join(fixtures, name))) return file(req, res, join(fixtures, name), 'video/mp2t');
         res.writeHead(404).end();
@@ -224,16 +242,45 @@ try {
 
     // A playlist is converted while it arrives, and its MPEG-TS channel plays.
     await addSource('M3U', 'Synthetic Playlist', `${origin}/synthetic.m3u`);
-    assert.match(await serviceLog(), /parse playlist: converted 1 entries into/);
+    assert.match(await serviceLog(), /parse playlist: converted 4 entries into/);
     await nav('TV');
     await page.locator('[data-focus="live-category:"]').click();
-    const ts = page.locator('.channel', { hasText: 'Synthetic TS Channel' });
-    const previous = await lastSession();
+    const channel = (name) => page.locator('.channel', { hasText: name });
+    let previous = await lastSession();
     from = await mark();
-    await ts.click();
+    await channel('Synthetic TS Channel').click();
     await expect(page.locator('.native-player.preview')).toBeVisible();
     await reported(from, true, previous);
     assert.match(await page.evaluate(() => document.querySelector('video').src), /\/media\/synthetic\.ts$/);
+
+    // HLS behind an address without .m3u8 is retried as HLS, and the page knows it plays.
+    previous = await lastSession();
+    from = await mark();
+    await channel('Synthetic HLS Without Extension').click();
+    await reported(from, true, previous);
+    await expect.poll(paused).toBe(false);
+
+    // A stream that ends pauses, as a browser's video element does, and Play starts it again.
+    previous = await lastSession();
+    from = await mark();
+    await channel('Synthetic Short Channel').click();
+    await reported(from, true, previous);
+    await expect.poll(() => page.evaluate(() => {
+        const last = window.__media.at(-1);
+        const video = document.querySelector('video');
+        return last.state === 'ended' && !last.playWhenReady && video.paused && video.ended;
+    }), { timeout: 30000 }).toBe(true);
+    from = await mark();
+    key('KEYCODE_MEDIA_PLAY');
+    await reported(from, true);
+    await expect.poll(paused).toBe(false);
+
+    // An address the player cannot open is reported instead of waited for.
+    from = await mark();
+    await channel('Synthetic RTSP Channel').click();
+    await expect.poll(() => page.evaluate((start) => window.__media.slice(start)
+        .some((snapshot) => snapshot.error?.name === 'UNSUPPORTED_ADDRESS'), from)).toBe(true);
+    await expect(page.getByText('This stream could not be played', { exact: false })).toBeVisible();
 
     // Diagnostics reads the shell's own log.
     await nav('Settings');

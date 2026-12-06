@@ -64,8 +64,11 @@ export function installAndroidVideo(video: HTMLVideoElement): () => void {
     const MediaEvent = video.ownerDocument.defaultView?.Event ?? Event;
     const fire = (type: string) => video.dispatchEvent(new MediaEvent(type));
     const send = (...args: unknown[]) => androidShellCommand('media', ...args);
+    const view = video.ownerDocument.defaultView;
 
     const place = () => {
+        // A direct call replaces the queued one, so at most one loop runs.
+        if (frame) view?.cancelAnimationFrame(frame);
         frame = 0;
         const box = currentSrc ? video.getBoundingClientRect() : undefined;
         const shown = !!box && box.width > 0 && box.height > 0;
@@ -76,7 +79,6 @@ export function installAndroidVideo(video: HTMLVideoElement): () => void {
             rect = next.join();
             send('rect', ...next);
         }
-        const view = video.ownerDocument.defaultView;
         if (!shown) delete root.dataset.nativeVideo;
         else
             root.dataset.nativeVideo =
@@ -110,6 +112,11 @@ export function installAndroidVideo(video: HTMLVideoElement): () => void {
         ) {
             seekTarget = undefined;
             fire('seeked');
+        }
+        // The shell resumed by itself, for example after retrying a stream as HLS.
+        if (!previous.playWhenReady && next.playWhenReady && paused) {
+            paused = false;
+            fire('play');
         }
         if (next.playing && !previous.playing) fire('playing');
         // The shell paused by itself, for example when the app left the screen.
@@ -160,7 +167,6 @@ export function installAndroidVideo(video: HTMLVideoElement): () => void {
         }
     };
 
-    const view = video.ownerDocument.defaultView;
     view?.addEventListener(EVENT, receive);
     const original = {
         getAttribute: video.getAttribute,

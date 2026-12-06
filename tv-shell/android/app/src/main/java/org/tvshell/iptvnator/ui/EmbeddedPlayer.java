@@ -80,6 +80,8 @@ final class EmbeddedPlayer {
         @Override
         public void onPlaybackStateChanged(int state) {
             if (state != Player.STATE_BUFFERING) seeking = false;
+            // A browser's video element pauses at its end, so seeking back does not resume it.
+            if (state == Player.STATE_ENDED) player.setPlayWhenReady(false);
             publish();
         }
 
@@ -101,11 +103,10 @@ final class EmbeddedPlayer {
         @Override
         public void onPlayerError(PlaybackException failure) {
             if (!hls && failure.getCause() instanceof UnrecognizedInputFormatException) {
-                // A manifest may be served behind an extensionless URL or a redirect.
-                boolean resume = player.getPlayWhenReady();
+                // A manifest may be served behind an extensionless URL or a redirect. The retry
+                // keeps the page's play request: a pause in between would reach the page.
                 hls = true;
-                prepare();
-                player.setPlayWhenReady(resume);
+                prepare(player.getPlayWhenReady());
                 return;
             }
             fail(mediaErrorCode(failure.errorCode), failure.getErrorCodeName());
@@ -140,7 +141,10 @@ final class EmbeddedPlayer {
                 break;
             case "play":
                 if (current(args, 3) && player != null) {
-                    if (player.getPlaybackState() == Player.STATE_IDLE && error == null) player.prepare();
+                    int state = player.getPlaybackState();
+                    if (state == Player.STATE_IDLE && error == null) player.prepare();
+                    // A browser's video element plays an ended stream again from its start.
+                    if (state == Player.STATE_ENDED) player.seekToDefaultPosition();
                     player.setPlayWhenReady(true);
                     publish();
                 }
@@ -171,7 +175,14 @@ final class EmbeddedPlayer {
     private void load(Map<?, ?> request) {
         HttpUrl url = request.get("url") instanceof String ? HttpUrl.parse((String) request.get("url")) : null;
         double next = number(request.get("session"));
-        if (url == null || !url.username().isEmpty() || !url.password().isEmpty() || Double.isNaN(next)) return;
+        if (Double.isNaN(next)) return;
+        if (url == null || !url.username().isEmpty() || !url.password().isEmpty()) {
+            // Another scheme, or credentials in the address, which a browser's video element
+            // refuses too: the page shows its playback error instead of waiting for media.
+            clear(next);
+            fail(4, "UNSUPPORTED_ADDRESS");
+            return;
+        }
         session = next;
         stream = url;
         error = null;
@@ -191,22 +202,24 @@ final class EmbeddedPlayer {
             player.addListener(listener);
             view.setPlayer(player);
         }
-        prepare();
+        prepare(false);
     }
 
-    private void prepare() {
+    /** Opens {@link #stream}; the page's play command starts it, unless a retry keeps playing. */
+    private void prepare(boolean playWhenReady) {
         MediaItem.Builder item = new MediaItem.Builder().setUri(stream.toString());
         if (hls) item.setMimeType(MimeTypes.APPLICATION_M3U8);
         // Some panels refuse generic clients; the backend's provider requests use the same agent.
         OkHttpDataSource.Factory data = new OkHttpDataSource.Factory(NativePlaybackRequest.client(stream, null))
             .setUserAgent(HttpFetcher.DEFAULT_USER_AGENT);
         player.setMediaSource(new DefaultMediaSourceFactory(data).createMediaSource(item.build()));
-        player.setPlayWhenReady(false);
+        player.setPlayWhenReady(playWhenReady);
         player.prepare();
         publish();
     }
 
-    private void stop(double next) {
+    /** Forgets the stream: the page's session {@code next} starts without one. */
+    private void clear(double next) {
         session = next;
         stream = null;
         error = null;
@@ -218,6 +231,10 @@ final class EmbeddedPlayer {
             player.clearMediaItems();
         }
         hide();
+    }
+
+    private void stop(double next) {
+        clear(next);
         publish();
     }
 

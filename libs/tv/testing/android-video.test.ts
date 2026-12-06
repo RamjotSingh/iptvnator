@@ -212,6 +212,64 @@ test('the shell learns where the picture moves; fullscreen and an empty box are 
     player.dispose();
 });
 
+test('switching streams keeps one picture loop', async (t) => {
+    const { video, frame } = page(t);
+    let measured = 0;
+    const measure = video.getBoundingClientRect;
+    video.getBoundingClientRect = () => {
+        measured++;
+        return measure();
+    };
+    const player = new NativePlayer(
+        video,
+        async () => undefined,
+        () => undefined,
+        () => undefined
+    );
+    // Each play stops the previous stream and loads the next in the same task.
+    for (let zap = 0; zap < 5; zap++) await player.play(item, { url }, 0);
+    await frame();
+    measured = 0;
+    await frame();
+    assert.equal(measured, 1, 'the picture is measured once a frame');
+    player.dispose();
+});
+
+test('when the shell resumes by itself, as after retrying a stream as HLS, the page plays too', async (t) => {
+    const { video, messages, native } = page(t);
+    const confirmed: string[] = [];
+    const player = new NativePlayer(
+        video,
+        async () => undefined,
+        () => undefined,
+        () => undefined,
+        undefined,
+        (media) => confirmed.push(media.id)
+    );
+    await player.play(item, { url: 'http://provider.example/live/u/p/7' }, 0);
+    const events: string[] = [];
+    for (const type of ['play', 'pause'])
+        video.addEventListener(type, () => events.push(type));
+    const load = messages.find((message) => message[1] === 'load')!;
+    const session = (load[2] as { session: number }).session;
+    const buffering = {
+        state: 'buffering',
+        playing: false,
+        duration: -1,
+        seekable: null,
+    };
+    native(ready(session, buffering));
+    // The retry prepared the stream again before it resumed.
+    native(ready(session, { ...buffering, playWhenReady: false }));
+    native(ready(session, buffering));
+    assert.equal(video.paused, false, 'the page follows the shell');
+    assert.deepEqual(events, ['pause', 'play']);
+    native(ready(session));
+    assert.deepEqual(confirmed, ['movie']);
+    assert.equal(player.hasConfirmedPlayback, true);
+    player.dispose();
+});
+
 test('outside the Android shell the video element is left alone', (t) => {
     const { video, messages } = page(t, false);
     const player = new NativePlayer(
