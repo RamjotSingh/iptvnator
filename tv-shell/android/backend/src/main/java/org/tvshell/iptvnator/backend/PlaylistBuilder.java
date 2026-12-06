@@ -57,33 +57,26 @@ public final class PlaylistBuilder {
      * @throws M3uParser.InvalidPlaylistException when the text has no {@code #EXTM3U} header
      */
     static int write(String content, String title, String url, String userAgent, Utf8Sink out) {
-        String timestamp = isoNow();
-        RecordWriter record = new RecordWriter(guid(), title, out);
+        RecordWriter record = new RecordWriter(title, out);
         M3uParser.parse(content, record);
-        out.append("]},\"count\":").append(Integer.toString(record.count));
-        out.append(",\"importDate\":");
-        Json.write(timestamp, out);
-        out.append(",\"lastUsage\":");
-        Json.write(timestamp, out);
-        out.append(",\"favorites\":[],\"autoRefresh\":false,\"url\":");
-        Json.write(url, out);
-        if (userAgent != null && !userAgent.isEmpty()) {
-            out.append(",\"userAgent\":");
-            Json.write(userAgent, out);
-        }
-        out.append('}');
+        record.finish(url, userAgent);
         return record.count;
     }
 
-    /** Opens the record at the header, then appends each item to {@code playlist.items}. */
-    private static final class RecordWriter implements M3uParser.ItemSink {
-        private final String id;
+    /**
+     * Opens the record at the header, appends each item to {@code playlist.items}, and closes it
+     * at {@link #finish}. Each item is written to the sink as it comes: a streamed conversion
+     * drains the sink between lines.
+     */
+    static final class RecordWriter implements M3uParser.ItemSink {
+        private final String id = guid();
+        /** When the import started, as the web backend stamps it. */
+        private final String timestamp = isoNow();
         private final String title;
         private final Utf8Sink out;
         int count;
 
-        RecordWriter(String id, String title, Utf8Sink out) {
-            this.id = id;
+        RecordWriter(String title, Utf8Sink out) {
             this.title = title;
             this.out = out;
         }
@@ -108,6 +101,22 @@ public final class PlaylistBuilder {
             decorate(item);
             if (count++ > 0) out.append(',');
             Json.write(item, out);
+        }
+
+        /** Closes the items and writes the rest of the record. */
+        void finish(String url, String userAgent) {
+            out.append("]},\"count\":").append(Integer.toString(count));
+            out.append(",\"importDate\":");
+            Json.write(timestamp, out);
+            out.append(",\"lastUsage\":");
+            Json.write(timestamp, out);
+            out.append(",\"favorites\":[],\"autoRefresh\":false,\"url\":");
+            Json.write(url, out);
+            if (userAgent != null && !userAgent.isEmpty()) {
+                out.append(",\"userAgent\":");
+                Json.write(userAgent, out);
+            }
+            out.append('}');
         }
     }
 }

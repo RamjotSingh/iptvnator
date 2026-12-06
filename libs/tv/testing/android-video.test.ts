@@ -223,5 +223,10 @@ test('outside the Android shell the video element is left alone', (t) => {
     assert.equal(isAndroidVideo(video), false);
     assert.equal(Object.getOwnPropertyDescriptor(video, 'src'), undefined);
     assert.deepEqual(messages, []);
+    // jsdom implements neither; a browser's own element answers both.
+    Object.defineProperties(video, {
+        pause: { value: () => undefined },
+        load: { value: () => undefined },
+    });
     player.dispose();
 });

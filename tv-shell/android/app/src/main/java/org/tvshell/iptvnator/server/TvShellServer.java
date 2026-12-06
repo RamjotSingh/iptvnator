@@ -7,6 +7,7 @@ import android.util.Log;
 import org.tvshell.iptvnator.Prefs;
 import org.tvshell.iptvnator.ShellApp;
 import org.tvshell.iptvnator.backend.DiagnosticRedactor;
+import org.tvshell.iptvnator.backend.ServiceLog;
 import org.tvshell.iptvnator.backend.ShellSite;
 import org.tvshell.iptvnator.backend.StaticSite;
 import org.tvshell.iptvnator.backend.TvAppSite;
@@ -67,7 +68,8 @@ public final class TvShellServer extends NanoHTTPD {
         this.site = tvApp ? new TvAppSite(source)
             : new ShellSite(source, "/api", prefs.useTvLayout(context) ? prefs.layoutWidth() : ShellSite.DEVICE_VIEWPORT);
         this.token = tvApp ? ShellApp.sessionToken().getBytes(UTF8) : null;
-        this.backend = new WebBackend(new AndroidHttpFetcher(), "/api");
+        this.backend = new WebBackend(new AndroidHttpFetcher(), "/api", tvApp);
+        if (tvApp) backend.log().info("Started \u00b7 " + ServiceLog.memoryUse());
         setAsyncRunner(new DefaultAsyncRunner() {
             @Override
             public void exec(ClientHandler handler) {
@@ -190,6 +192,7 @@ public final class TvShellServer extends NanoHTTPD {
         try {
             if (uri.startsWith("/api")) {
                 if (token != null && !authorized(session.getHeaders().get("authorization"))) {
+                    backend.log().warn("Refused a request without this start\u2019s token");
                     // A POST body was not read: close rather than parse it as the next request.
                     return close(newFixedLengthResponse(status(401), "application/json; charset=utf-8", TOKEN_REJECTED));
                 }
@@ -221,8 +224,12 @@ public final class TvShellServer extends NanoHTTPD {
                 Map<String, List<String>> query = session.getParameters();
                 WebBackend.Response r = backend.handle(method.name(), sub, query, body);
                 // Streamed from the chunks the answer was encoded into: a /parse record of tens of
-                // MB is never copied into one array.
-                Response response = newFixedLengthResponse(status(r.status), r.contentType, r.openBody(), r.bodyLength());
+                // MB is never copied into one array. A relayed list is sent as the provider sends
+                // it; the connection closes after it, so a relay that breaks off reaches the app
+                // as a broken reply rather than one that never ends.
+                Response response = r.bodyLength() < 0
+                    ? close(newChunkedResponse(status(r.status), r.contentType, r.openBody()))
+                    : newFixedLengthResponse(status(r.status), r.contentType, r.openBody(), r.bodyLength());
                 for (Map.Entry<String, String> header : r.headers.entrySet()) response.addHeader(header.getKey(), header.getValue());
                 return response;
             }
@@ -232,9 +239,11 @@ public final class TvShellServer extends NanoHTTPD {
             return response;
         } catch (IOException e) {
             Log.e(ShellApp.TAG, DiagnosticRedactor.redact("serve " + uri + " failed\n" + DiagnosticRedactor.stackTrace(e)));
+            logFailure("A request failed inside the service (" + e.getClass().getSimpleName() + ")");
             return error(Response.Status.INTERNAL_ERROR, "I/O error: " + e.getMessage());
         } catch (RuntimeException e) {
             Log.e(ShellApp.TAG, DiagnosticRedactor.redact("serve " + uri + " crashed\n" + DiagnosticRedactor.stackTrace(e)));
+            logFailure("A request failed inside the service (" + e.getClass().getSimpleName() + ")");
             return error(Response.Status.INTERNAL_ERROR, "Internal error: " + e);
         } catch (OutOfMemoryError e) {
             // NanoHTTPD's ClientHandler only catches Exception: an Error escaping serve() reaches
@@ -242,6 +251,7 @@ public final class TvShellServer extends NanoHTTPD {
             // unwinds the request buffers are unreachable, so answering is safe; the PWA shows the
             // message in its usual error toast (same body shape as the backend's 500 answers).
             Log.e(ShellApp.TAG, DiagnosticRedactor.redact("serve " + uri + " ran out of memory"));
+            logFailure("A request ran out of memory \u00b7 " + ServiceLog.memoryUse());
             Response r = newFixedLengthResponse(status(500), "application/json; charset=utf-8",
                 "{\"message\":\"The provider response is too large for this device's memory\",\"status\":500}");
             return r;
@@ -249,13 +259,21 @@ public final class TvShellServer extends NanoHTTPD {
             // Same reasoning: the JSON reader bounds its nesting (Json.MAX_DEPTH), this is the
             // backstop for any other deep recursion a hostile payload might find.
             Log.e(ShellApp.TAG, DiagnosticRedactor.redact("serve " + uri + " overflowed the stack"));
+            logFailure("A request was nested too deeply for this device");
             return newFixedLengthResponse(status(500), "application/json; charset=utf-8",
                 "{\"message\":\"The provider response is too deeply nested for this device\",\"status\":500}");
         } catch (Error e) {
             Log.e(ShellApp.TAG, DiagnosticRedactor.redact("serve " + uri + " failed\n" + DiagnosticRedactor.stackTrace(e)));
+            logFailure("A request failed inside the service (" + e.getClass().getSimpleName() + ")");
             return close(newFixedLengthResponse(status(500), "application/json; charset=utf-8",
                 "{\"message\":\"Internal error\",\"status\":500}"));
         }
+    }
+
+    /** A failure inside the shell, kept for the TV app's Diagnostics: its kind only, never a message or address. */
+    private void logFailure(String text) {
+        ServiceLog log = backend.log();
+        if (log != null) log.error(text);
     }
 
     /** A constant-time comparison with the session token, as the webOS service does. */

@@ -38,37 +38,62 @@ public class WebBackend {
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String JSON_TYPE = "application/json; charset=utf-8";
 
-    /** An answer whose body stays in the chunks it was encoded into, and is served from them. */
+    /** An answer whose body stays in the chunks it was encoded into and is served from them, or is relayed. */
     public static final class Response {
         public final int status;
         public final String contentType;
         public final Map<String, String> headers = new LinkedHashMap<String, String>();
         private final Utf8Sink body;
+        /** A relayed body, produced while it is read: read once, its size unknown. */
+        private InputStream relayed;
 
         public Response(int status, String contentType, byte[] body) {
             this(status, contentType, Utf8Sink.of(body));
         }
 
         Response(int status, String contentType, Utf8Sink body) {
+            this(status, contentType, body, null);
+        }
+
+        private Response(int status, String contentType, Utf8Sink body, InputStream relayed) {
             this.status = status;
             this.contentType = contentType;
             this.body = body;
+            this.relayed = relayed;
             headers.put("Cache-Control", "no-store");
         }
 
-        /** The body size in bytes (the Content-Length). */
-        public long bodyLength() {
-            return body.length();
+        /** An answer whose body is produced while it is read: its reader must close it. */
+        static Response streamed(int status, String contentType, InputStream body) {
+            return new Response(status, contentType, null, body);
         }
 
-        /** The body, read from its chunks in place; a new stream per call. */
-        public InputStream openBody() {
-            return body.openStream();
+        /** The body size in bytes (the Content-Length); -1 for a relayed body. */
+        public long bodyLength() {
+            return body == null ? -1 : body.length();
+        }
+
+        /** The body, read from its chunks in place (a new stream per call), or the relayed body (once). */
+        public synchronized InputStream openBody() {
+            if (body != null) return body.openStream();
+            InputStream stream = relayed;
+            relayed = null;
+            if (stream == null) throw new IllegalStateException("A relayed body is read once");
+            return stream;
         }
 
         /** The body as one array (a copy): for tests and small answers. */
         public byte[] bodyBytes() {
-            return body.toByteArray();
+            if (body != null) return body.toByteArray();
+            try (InputStream in = openBody()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[16 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                return out.toByteArray();
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("The relayed body broke off", e);
+            }
         }
 
         public String bodyText() {
@@ -80,10 +105,33 @@ public class WebBackend {
     private final String runtimeBackendUrl;
     private final Map<String, String> providerTargets = new ConcurrentHashMap<String, String>();
     private final PlaylistDownloads playlistDownloads = new PlaylistDownloads();
+    /** The TV app's service log and catalog relay; null while the PWA is served. */
+    private final ServiceLog log;
+    private final ProviderRelay relay;
 
     public WebBackend(HttpFetcher fetcher, String runtimeBackendUrl) {
+        this(fetcher, runtimeBackendUrl, 0);
+    }
+
+    /**
+     * With {@code tvApp}, the Xtream and Stalker routes relay catalog lists as they arrive
+     * ({@link ProviderRelay}), and {@code GET /log} and {@code GET /replies/<id>} answer, as the
+     * webOS service does for the same app.
+     */
+    public WebBackend(HttpFetcher fetcher, String runtimeBackendUrl, boolean tvApp) {
+        this(fetcher, runtimeBackendUrl, tvApp ? ProviderRelay.MAX_RESPONSE_BYTES : 0);
+    }
+
+    WebBackend(HttpFetcher fetcher, String runtimeBackendUrl, long relayLimit) {
         this.fetcher = fetcher;
         this.runtimeBackendUrl = runtimeBackendUrl;
+        this.log = relayLimit > 0 ? new ServiceLog() : null;
+        this.relay = relayLimit > 0 ? new ProviderRelay(fetcher, relayLimit, log) : null;
+    }
+
+    /** The TV app's service log; null while the PWA is served. */
+    public ServiceLog log() {
+        return log;
     }
 
     // ---------------------------------------------------------------- entry
@@ -114,7 +162,7 @@ public class WebBackend {
             out.put("reset", Boolean.FALSE);
             return json(200, out);
         }
-        if ("GET".equals(method) && path.equals("/parse")) return parse(query);
+        if ("GET".equals(method) && path.equals("/parse")) return log == null ? parse(query) : loggedParse(query);
         if ("POST".equals(method) && path.equals("/parse/cancel")) {
             String id = query.get("requestId");
             if (!PlaylistDownloads.validId(id)) return json(400, error("Invalid playlist request ID", 400));
@@ -126,10 +174,30 @@ public class WebBackend {
         }
         if ("GET".equals(method) && path.equals("/xtream")) return xtream(query);
         if ("GET".equals(method) && path.equals("/stalker")) return stalker(query);
+        if (log != null && "GET".equals(method) && path.equals("/log")) return json(200, log.toJson());
+        if (relay != null && "GET".equals(method) && path.startsWith("/replies/")) {
+            Map<String, Object> out = Json.object();
+            out.put("cutForSize", Boolean.valueOf(relay.cutForSize(path.substring("/replies/".length()))));
+            return json(200, out);
+        }
         return json(404, error("Not found", 404));
     }
 
     // -------------------------------------------------------------- routes
+    /** The TV app's playlist request; a playlist converted while it arrives logs its own outcome. */
+    @SuppressWarnings("unchecked")
+    private Response loggedParse(Map<String, String> query) {
+        ServiceLog.Request record = log.request(ServiceLog.requestName("parse", query));
+        Response r = parse(query);
+        if (r.bodyLength() < 0) return r;
+        if (r.status < 400) {
+            record.converted(r.bodyLength());
+        } else {
+            Object failure = Json.parse(r.bodyText());
+            record.answered(r.status, failure instanceof Map ? (Map<String, Object>) failure : Json.object());
+        }
+        return r;
+    }
     @SuppressWarnings("unchecked")
     private Response registerProviderTarget(String body) {
         String rawUrl = null;
@@ -162,7 +230,10 @@ public class WebBackend {
         String id = query.get("targetId");
         if (id == null) return json(400, error("Missing targetId", 400));
         String url = providerTargets.get(id);
-        if (url == null) return json(404, error("Provider target not found", 404));
+        if (url == null) {
+            if (log != null) log.info("Unknown provider target; the app registers it again");
+            return json(404, error("Provider target not found", 404));
+        }
         return url;
     }
 
@@ -188,9 +259,19 @@ public class WebBackend {
         String text;
         try {
             int timeout = "1".equals(query.get("background")) ? TIMEOUT_BACKGROUND_PLAYLIST_MS : TIMEOUT_PLAYLIST_MS;
+            if (relay != null && request == null) {
+                // The TV app's playlists are converted while they arrive.
+                try {
+                    return relay.playlist(url, headers, timeout, PlaylistBuilder.lastUrlSegment(url), userAgent);
+                } catch (M3uParser.InvalidPlaylistException e) {
+                    return json(500, error("Error, something went wrong", 500));
+                }
+            }
             text = (request == null ? fetcher.get(url, headers, timeout) : fetcher.get(url, headers, timeout, request)).body;
             if (request != null) request.check();
         } catch (ProviderException e) {
+            // The TV app names the size limit, so it does not retry a playlist that cannot fit.
+            if (relay != null && "ERR_RESPONSE_TOO_LARGE".equals(e.code)) return json(413, ProviderRelay.tooLarge());
             Map<String, Object> err = Json.object();
             if (e.hasHttpStatus()) {
                 err.put("status", Integer.valueOf(e.status));
@@ -231,6 +312,9 @@ public class WebBackend {
             String userAgent = query.get("userAgent");
             if (userAgent != null) headers.put("User-Agent", userAgent);
             String requestUrl = PortalUrls.withQuery(PortalUrls.xtreamApiUrl(base), params);
+            if (relay != null && !connectionTest) {
+                return relay.request(ServiceLog.requestName("xtream", query), action, requestUrl, headers, TIMEOUT_XTREAM_MS, false);
+            }
             HttpFetcher.Result result = connectionTest
                 ? fetcher.testConnection(requestUrl, headers, TIMEOUT_XTREAM_MS)
                 : fetcher.get(requestUrl, headers, TIMEOUT_XTREAM_MS);
@@ -275,6 +359,11 @@ public class WebBackend {
             if (macAddress == null) headers.remove("Cookie");
             String requestUrl = PortalUrls.buildStalkerRequestUrl(portalUrl, identity.requestParams);
             int timeout = "create_link".equals(params.get("action")) ? TIMEOUT_STALKER_CREATE_LINK_MS : TIMEOUT_STALKER_MS;
+            if (relay != null) {
+                // Endpoint discovery probes are parsed whole, as on webOS.
+                return relay.request(ServiceLog.requestName("stalker", query), action, requestUrl, headers, timeout,
+                    "true".equals(query.get("skipConnectionGuard")));
+            }
             HttpFetcher.Result result = fetcher.get(requestUrl, headers, timeout);
             Map<String, Object> out = Json.object();
             out.put("action", action);

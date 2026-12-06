@@ -124,6 +124,15 @@ final class Utf8Sink implements Appendable {
         return out;
     }
 
+    /** The bytes written since the last drain, as one array; the sink is then empty. */
+    byte[] drain() {
+        byte[] out = toByteArray();
+        full.clear();
+        fullBytes = 0;
+        count = 0;
+        return out;
+    }
+
     private void finish() {
         if (pendingHigh != 0) {
             pendingHigh = 0;

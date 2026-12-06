@@ -204,23 +204,49 @@ public final class M3uParser {
         if (content == null) throw new InvalidPlaylistException("parse() expects an M3U playlist as a string");
 
         // A leading BOM is skipped in place: substring(1) would copy the whole playlist.
-        Lines lines = new Lines(content, content.length() > 0 && content.charAt(0) == '﻿' ? 1 : 0);
-        String headerLine = lines.next();
-        while (headerLine != null && jsTrim(headerLine).isEmpty()) headerLine = lines.next();
-        if (headerLine == null) headerLine = "";
-        if (!EXTM3U_RE.matcher(jsTrim(headerLine)).find()) {
-            throw new InvalidPlaylistException("Playlist is not valid");
+        Lines lines = new Lines(content, content.length() > 0 && content.charAt(0) == '\uFEFF' ? 1 : 0);
+        Incremental parser = new Incremental(sink);
+        for (String raw = lines.next(); raw != null; raw = lines.next()) parser.line(raw);
+        parser.end();
+    }
+
+    /**
+     * The parser, fed one line at a time: the lines {@code content.split("\\r?\\n", -1)} gives,
+     * after a leading BOM. A playlist converted while it downloads feeds it lines as they arrive.
+     */
+    static final class Incremental {
+        private final ItemSink sink;
+        private final String[] fields = new String[W_LEN];
+        /** 0-based index of the line being parsed, blank lines and the header included. */
+        private int index = -1;
+        private boolean started;
+        private Map<String, Object> current;
+        private List<String> currentRaw;
+        private List<String> pendingKodiprops;
+
+        Incremental(ItemSink sink) {
+            this.sink = sink;
         }
 
-        sink.header(parseHeader(jsTrim(headerLine)));
+        /** Whether the header was found and handed to the sink. */
+        boolean started() {
+            return started;
+        }
 
-        String[] fields = new String[W_LEN];
-        Map<String, Object> current = null;
-        List<String> currentRaw = null;
-        List<String> pendingKodiprops = null;
-
-        for (String raw = lines.next(); raw != null; raw = lines.next()) {
-            int idx = lines.index;
+        /**
+         * @throws InvalidPlaylistException when the first line that is not blank is no
+         *     {@code #EXTM3U} header (before any callback)
+         */
+        void line(String raw) {
+            int idx = ++index;
+            if (!started) {
+                String header = jsTrim(raw);
+                if (header.isEmpty()) return;
+                if (!EXTM3U_RE.matcher(header).find()) throw new InvalidPlaylistException("Playlist is not valid");
+                started = true;
+                sink.header(parseHeader(header));
+                return;
+            }
             String line = jsTrim(raw);
             if (line.length() != 0 && line.charAt(0) == '#') {
                 if (line.startsWith("#EXTINF:")) {
@@ -262,14 +288,14 @@ public final class M3uParser {
                     } else {
                         currentRaw = null;
                     }
-                    continue;
+                    return;
                 }
                 if (current == null) {
                     if (line.length() > 10 && line.substring(0, 10).toUpperCase(java.util.Locale.ROOT).equals("#KODIPROP:")) {
                         if (pendingKodiprops == null) pendingKodiprops = new ArrayList<String>();
                         pendingKodiprops.add(raw);
                     }
-                    continue;
+                    return;
                 }
                 @SuppressWarnings("unchecked")
                 Map<String, Object> http = (Map<String, Object>) current.get("http");
@@ -291,7 +317,7 @@ public final class M3uParser {
                 }
                 currentRaw.add(raw);
             } else {
-                if (current == null) continue;
+                if (current == null) return;
                 int pipeIdx = line.indexOf('|');
                 String url = pipeIdx == -1 ? line : line.substring(0, pipeIdx);
                 if (url.length() != 0) {
@@ -321,9 +347,18 @@ public final class M3uParser {
             }
         }
 
-        if (current != null) {
-            if (currentRaw != null) current.put("raw", join(currentRaw));
-            sink.item(current);
+        /**
+         * The playlist ended: an item still waiting for its URL is handed over as it is.
+         *
+         * @throws InvalidPlaylistException when no header was found
+         */
+        void end() {
+            if (!started) throw new InvalidPlaylistException("Playlist is not valid");
+            if (current != null) {
+                if (currentRaw != null) current.put("raw", join(currentRaw));
+                sink.item(current);
+                current = null;
+            }
         }
     }
 
