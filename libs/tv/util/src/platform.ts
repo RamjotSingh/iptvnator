@@ -1,17 +1,21 @@
-export type TvPlatform = 'webos' | 'tizen' | 'browser';
+export type TvPlatform = 'webos' | 'tizen' | 'android' | 'browser';
 
+/** `androidShell`: the page runs in the Android TV shell, which publishes its backend. */
 export function detectTvPlatform(
     userAgent: string,
-    hasTizen: boolean
+    hasTizen: boolean,
+    androidShell = false
 ): TvPlatform {
     if (hasTizen || /\bTizen\b/i.test(userAgent)) return 'tizen';
     if (/web0s|webos|netcast/i.test(userAgent)) return 'webos';
+    if (androidShell) return 'android';
     return 'browser';
 }
 
 export const tvPlatformLabels: Record<TvPlatform, string> = {
     webos: 'webOS TV',
     tizen: 'Samsung Tizen TV',
+    android: 'Android TV',
     browser: 'Web browser',
 };
 
@@ -35,5 +39,13 @@ export const tvMediaKeys = [
     { name: 'MediaPlayPause', code: 10252, action: 'toggle' },
 ] as const;
 export type TvMediaAction = (typeof tvMediaKeys)[number]['action'];
-export const mediaKeyAction = (code: number): TvMediaAction | undefined =>
-    tvMediaKeys.find((key) => key.code === code)?.action;
+/**
+ * webOS and Tizen report media keys by code; the Android TV shell sends the
+ * standard key names, which are also the names Tizen registers.
+ */
+export const mediaKeyAction = (
+    code: number,
+    key?: string
+): TvMediaAction | undefined =>
+    tvMediaKeys.find((media) => media.code === code || media.name === key)
+        ?.action;

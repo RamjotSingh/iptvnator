@@ -1,4 +1,5 @@
 import type { UserData } from '@iptvnator/tv/util';
+import { AndroidDeviceService, androidShellService } from './android-shell';
 import {
     DeviceServiceLocator,
     DeviceServiceTransport,
@@ -19,13 +20,15 @@ export type ProviderGatewayMode = 'server' | 'device' | 'direct';
 type GatewaySettings = Pick<UserData, 'backend' | 'backendToken'>;
 
 let webOs: WebOsDeviceService | undefined;
+let android: AndroidDeviceService | undefined;
 
 /**
- * The built-in provider service of this platform, if its package ships one.
- * Another shell (for example Android TV) adds its locator here.
+ * The built-in provider service of this platform, if its package ships one:
+ * the webOS JS service, or the Android TV shell's Java backend.
  */
 export function deviceServiceLocator(): DeviceServiceLocator | undefined {
     if (hasLunaBus()) return (webOs ??= new WebOsDeviceService());
+    if (androidShellService()) return (android ??= new AndroidDeviceService());
     return undefined;
 }
 

@@ -13,6 +13,12 @@ public class ShellApp extends Application {
 
     private static TvShellServer server;
     private static boolean fallbackPort;
+    /**
+     * Authorizes the TV app's {@code /api} requests for the life of this process, so other apps
+     * on the device cannot use the loopback backend; the page receives it from a document-start
+     * script limited to the loopback origin. A restarted server keeps it.
+     */
+    private static final String SESSION_TOKEN = newToken();
     /** The remembered port is tried a few times: a collision with a short-lived socket clears quickly. */
     private static final int PREFERRED_PORT_ATTEMPTS = 3;
     private static final long PREFERRED_PORT_RETRY_MS = 250;
@@ -91,5 +97,17 @@ public class ShellApp extends Application {
 
     public static TvShellServer currentServer() {
         return server;
+    }
+
+    public static String sessionToken() {
+        return SESSION_TOKEN;
+    }
+
+    private static String newToken() {
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
+        return hex.toString();
     }
 }

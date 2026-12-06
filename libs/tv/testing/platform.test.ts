@@ -15,6 +15,7 @@ import {
     installRemote,
     platformBack,
     registerTvKeys,
+    reportTvAppReady,
     tvApplicationId,
 } from '@iptvnator/tv/ui';
 import { browser } from './dom';
@@ -208,4 +209,60 @@ test('browser and LG bridges retain root Back behavior without requiring Tizen A
     Object.assign(dom.window, { webOS: undefined });
     platformBack();
     assert.deepEqual([lgBacks, palmBacks], [1, 1]);
+});
+
+test('the Android TV shell is recognized by its backend; exit and readiness use its bridge', (t) => {
+    const dom = browser(t);
+    const messages: string[] = [];
+    Object.assign(dom.window, {
+        TvShell: { postMessage: (message: string) => messages.push(message) },
+    });
+    platformBack();
+    reportTvAppReady();
+    assert.deepEqual(messages, [], 'a bridge alone is not the shell');
+    assert.equal(currentTvPlatform(), 'browser');
+    Object.assign(dom.window, {
+        __iptvnatorAndroid: {
+            protocol: 1,
+            url: 'http://127.0.0.1:43330/api',
+            token: 'synthetic-token',
+        },
+    });
+    assert.equal(tvPlatformLabels[currentTvPlatform()], 'Android TV');
+    assert.equal(
+        detectTvPlatform('Mozilla/5.0 (Linux; Android 14) Chrome/113.0', false),
+        'browser',
+        'Android alone is a browser'
+    );
+    platformBack();
+    reportTvAppReady();
+    assert.deepEqual(messages, ['["exitApp"]', '["onReady"]']);
+});
+
+test('media keys also arrive by their standard names, as the Android TV shell sends them', (t) => {
+    const dom = browser(t);
+    const actions: TvMediaAction[] = [];
+    const remove = installRemote(
+        () => undefined,
+        () => false,
+        (action) => actions.push(action)
+    );
+    for (const [key, expected] of [
+        ['MediaPlayPause', 'toggle'],
+        ['MediaPlay', 'play'],
+        ['MediaPause', 'pause'],
+        ['MediaStop', 'stop'],
+        ['MediaRewind', 'rewind'],
+        ['MediaFastForward', 'forward'],
+    ] as const) {
+        const event = new dom.window.KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            cancelable: true,
+        });
+        dom.window.document.querySelector('button')!.dispatchEvent(event);
+        assert.equal(actions.pop(), expected);
+        assert.equal(event.defaultPrevented, true);
+    }
+    remove();
 });

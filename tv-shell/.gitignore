@@ -6,9 +6,12 @@ android/backend/build/
 android/local.properties
 android/.idea/
 *.iml
-# The PWA is produced by the build (scripts/bundle-pwa.sh); only a placeholder is versioned.
+# The PWA and the TV app are produced by the build (scripts/bundle-pwa.sh,
+# scripts/bundle-tv.mjs); only placeholders are versioned.
 android/app/src/main/assets/www/*
 !android/app/src/main/assets/www/.gitkeep
+android/app/src/main/assets/tv/*
+!android/app/src/main/assets/tv/.gitkeep
 # Local test artefacts
 tests/shots*/
 tests/node_modules/

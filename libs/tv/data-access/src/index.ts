@@ -54,6 +54,13 @@ export {
     type DeviceServiceLocator,
 } from './device-service';
 export {
+    ANDROID_SERVICE_UNAVAILABLE,
+    AndroidDeviceService,
+    androidShellCommand,
+    androidShellService,
+    hasAndroidShell,
+} from './android-shell';
+export {
     createProviderGateway,
     deviceServiceLocator,
     loggedProviderGateway,

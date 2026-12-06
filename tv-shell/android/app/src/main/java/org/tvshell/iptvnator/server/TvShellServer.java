@@ -8,6 +8,8 @@ import org.tvshell.iptvnator.Prefs;
 import org.tvshell.iptvnator.ShellApp;
 import org.tvshell.iptvnator.backend.DiagnosticRedactor;
 import org.tvshell.iptvnator.backend.ShellSite;
+import org.tvshell.iptvnator.backend.StaticSite;
+import org.tvshell.iptvnator.backend.TvAppSite;
 import org.tvshell.iptvnator.backend.WebBackend;
 
 import java.io.ByteArrayInputStream;
@@ -17,8 +19,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
 import java.nio.charset.Charset;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import fi.iki.elonen.NanoHTTPD;
 
@@ -26,31 +31,42 @@ import fi.iki.elonen.NanoHTTPD;
  * The loopback HTTP server the WebView talks to:
  * <ul>
  *   <li>{@code /api/*} → the embedded web backend ({@link WebBackend});</li>
- *   <li>everything else → the bundled PWA ({@link ShellSite}) from the APK assets.</li>
+ *   <li>everything else → the bundled web app from the APK assets: the TV app
+ *       ({@link TvAppSite}) on TV devices, the PWA ({@link ShellSite}) elsewhere.</li>
  * </ul>
  * Bound to 127.0.0.1 only. The port is fixed per device (see {@link Prefs})
  * because the web app's storage (IndexedDB, localStorage) belongs to the origin.
+ * For the TV app, {@code /api} requires the process's Bearer token ({@link ShellApp#sessionToken()}).
  */
 public final class TvShellServer extends NanoHTTPD {
 
     private final AssetManager assets;
-    private final ShellSite site;
+    private final StaticSite site;
     private final WebBackend backend;
     private final int port;
+    /** The TV app's API token; null while the PWA, which sends none, is served. */
+    private final byte[] token;
     /** Same bound as the upstream web backend (express.json limit 16kb): only tiny JSON bodies are legitimate. */
     private static final long MAX_API_BODY_BYTES = 16 * 1024;
     private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final Pattern BEARER = Pattern.compile("^Bearer\\s+(\\S+)\\s*$", Pattern.CASE_INSENSITIVE);
+    /** The body of the shared provider-gateway contract's GATEWAY_TOKEN_REJECTED failure. */
+    private static final String TOKEN_REJECTED = "{\"message\":\"Unauthorized\",\"status\":401,\"code\":\"GATEWAY_TOKEN_REJECTED\"}";
 
     public TvShellServer(Context context, Prefs prefs, int port) {
         super("127.0.0.1", port);
         this.port = port;
         this.assets = context.getApplicationContext().getAssets();
-        this.site = new ShellSite(new ShellSite.AssetSource() {
+        ShellSite.AssetSource source = new ShellSite.AssetSource() {
             @Override
             public byte[] read(String relativePath) throws IOException {
                 return readAsset(relativePath);
             }
-        }, "/api", prefs.useTvLayout(context) ? prefs.layoutWidth() : ShellSite.DEVICE_VIEWPORT);
+        };
+        boolean tvApp = Prefs.isTvDevice(context);
+        this.site = tvApp ? new TvAppSite(source)
+            : new ShellSite(source, "/api", prefs.useTvLayout(context) ? prefs.layoutWidth() : ShellSite.DEVICE_VIEWPORT);
+        this.token = tvApp ? ShellApp.sessionToken().getBytes(UTF8) : null;
         this.backend = new WebBackend(new AndroidHttpFetcher(), "/api");
         setAsyncRunner(new DefaultAsyncRunner() {
             @Override
@@ -94,6 +110,11 @@ public final class TvShellServer extends NanoHTTPD {
 
     public int port() {
         return port;
+    }
+
+    /** True when this server serves the TV app, whose {@code /api} requests carry the session token. */
+    public boolean servesTvApp() {
+        return token != null;
     }
 
     public void setLayoutWidth(int width) {
@@ -168,6 +189,10 @@ public final class TvShellServer extends NanoHTTPD {
         String uri = session.getUri();
         try {
             if (uri.startsWith("/api")) {
+                if (token != null && !authorized(session.getHeaders().get("authorization"))) {
+                    // A POST body was not read: close rather than parse it as the next request.
+                    return close(newFixedLengthResponse(status(401), "application/json; charset=utf-8", TOKEN_REJECTED));
+                }
                 String sub = uri.substring(4);
                 String body = null;
                 Method method = session.getMethod();
@@ -231,6 +256,13 @@ public final class TvShellServer extends NanoHTTPD {
             return close(newFixedLengthResponse(status(500), "application/json; charset=utf-8",
                 "{\"message\":\"Internal error\",\"status\":500}"));
         }
+    }
+
+    /** A constant-time comparison with the session token, as the webOS service does. */
+    private boolean authorized(String header) {
+        if (header == null) return false;
+        Matcher bearer = BEARER.matcher(header);
+        return bearer.matches() && MessageDigest.isEqual(bearer.group(1).getBytes(UTF8), token);
     }
 
     /** Exactly the declared bytes (bounded by the caller), straight from the socket; null when empty. */

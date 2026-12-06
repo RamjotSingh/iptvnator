@@ -117,3 +117,26 @@ test('device exceptions and async screensaver failures never escape or expose de
     dom.window.dispatchEvent(new dom.window.Event('pagehide'));
     assert.equal(warnings.length, 3);
 });
+
+test('the Android TV shell keeps the screen on only while video plays', (t) => {
+    const { dom, video, calls, event } = fixture(t);
+    const messages: string[] = [];
+    Object.assign(dom.window, {
+        webapis: undefined,
+        __iptvnatorAndroid: {
+            protocol: 1,
+            url: 'http://127.0.0.1:43330/api',
+            token: 'synthetic-token',
+        },
+        TvShell: { postMessage: (message: string) => messages.push(message) },
+    });
+    const remove = installTvScreensaver(video);
+    event('playing', { paused: false });
+    event('pause', { paused: true });
+    remove();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(
+        messages.map((message) => JSON.parse(message)),
+        [false, true, false, false].map((on) => ['setKeepScreenOn', on])
+    );
+});

@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { startTvLog } from '@iptvnator/tv/data-access';
 import { TvApp } from '@iptvnator/tv/feature';
-import { currentTvPlatform } from '@iptvnator/tv/ui';
+import { currentTvPlatform, reportTvAppReady } from '@iptvnator/tv/ui';
 import { tvPlatformLabels } from '@iptvnator/tv/util';
 import './tokens.css';
 import './theme.css';
@@ -18,6 +18,8 @@ startTvLog({
     platform: tvPlatformLabels[currentTvPlatform()],
 });
 render(<TvApp buildInfo={__TV_BUILD_INFO__} />, root);
+// The Android TV shell hides its splash once the first frame is drawn.
+requestAnimationFrame(() => reportTvAppReady());
 
 import './settings.css';
 import './dialog.css';

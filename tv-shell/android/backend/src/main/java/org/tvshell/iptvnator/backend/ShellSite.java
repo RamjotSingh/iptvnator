@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * </ul>
  * Pure Java: the Android server and the local test server both wrap it.
  */
-public class ShellSite {
+public class ShellSite implements StaticSite {
 
     /** Where the files come from (Android assets, or a directory in tests). */
     public interface AssetSource {
@@ -86,10 +86,12 @@ public class ShellSite {
         this.layoutWidth = layoutWidth;
     }
 
+    @Override
     public void setLayoutWidth(int layoutWidth) {
         this.layoutWidth = layoutWidth;
     }
 
+    @Override
     public void setScreenWidth(int screenWidth) {
         this.screenWidth = screenWidth;
     }
@@ -104,6 +106,7 @@ public class ShellSite {
         return "application/octet-stream";
     }
 
+    @Override
     public Resource serve(String path) throws IOException {
         if (path == null || path.isEmpty()) path = "/";
         int q = path.indexOf('?');

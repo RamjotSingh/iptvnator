@@ -89,7 +89,7 @@ export function installRemote(
             back();
             return;
         }
-        const action = mediaKeyAction(code);
+        const action = mediaKeyAction(code, event.key);
         if (action) {
             event.preventDefault();
             playerKey(action);

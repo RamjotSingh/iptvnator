@@ -1,3 +1,7 @@
+import {
+    androidShellCommand,
+    hasAndroidShell,
+} from '@iptvnator/tv/data-access';
 import { detectTvPlatform, tvMediaKeys } from '@iptvnator/tv/util';
 
 interface TvWindow {
@@ -29,7 +33,11 @@ interface TvWindow {
 const tvWindow = () => window as unknown as TvWindow;
 
 export function currentTvPlatform() {
-    return detectTvPlatform(navigator.userAgent, !!tvWindow().tizen);
+    return detectTvPlatform(
+        navigator.userAgent,
+        !!tvWindow().tizen,
+        hasAndroidShell()
+    );
 }
 
 export function tvApplicationId(fallback: string) {
@@ -58,28 +66,49 @@ export function platformBack() {
     if (platform.tizen?.application)
         platform.tizen.application.getCurrentApplication().exit();
     else if (platform.webOS?.platformBack) platform.webOS.platformBack();
-    else platform.PalmSystem?.platformBack?.();
+    else if (platform.PalmSystem?.platformBack)
+        platform.PalmSystem.platformBack();
+    else androidShellCommand('exitApp');
 }
 
-/** The platform SDK is loaded only by the staged Samsung package. */
-export function installTvScreensaver(video: HTMLVideoElement) {
+/** Tells the Android TV shell that the app has rendered, so it hides its splash. */
+export function reportTvAppReady() {
+    androidShellCommand('onReady');
+}
+
+/**
+ * Turns the screensaver on or off: Tizen's API (its SDK is loaded only by the
+ * staged Samsung package), or the Android TV shell's keep-screen-on flag.
+ */
+function screensaverControl(): ((enabled: boolean) => void) | undefined {
     const common = tvWindow().webapis?.appcommon;
-    if (!common?.setScreenSaver) return () => undefined;
+    if (common?.setScreenSaver) {
+        const warn = () => console.warn('TV screensaver update failed.');
+        return (enabled) => {
+            try {
+                common.setScreenSaver(
+                    enabled
+                        ? common.AppCommonScreenSaverState.SCREEN_SAVER_ON
+                        : common.AppCommonScreenSaverState.SCREEN_SAVER_OFF,
+                    () => undefined,
+                    warn
+                );
+            } catch {
+                warn();
+            }
+        };
+    }
+    if (hasAndroidShell())
+        return (enabled) => {
+            androidShellCommand('setKeepScreenOn', !enabled);
+        };
+    return undefined;
+}
+
+export function installTvScreensaver(video: HTMLVideoElement) {
+    const set = screensaverControl();
+    if (!set) return () => undefined;
     const document = video.ownerDocument;
-    const warn = () => console.warn('TV screensaver update failed.');
-    const set = (enabled: boolean) => {
-        try {
-            common.setScreenSaver(
-                enabled
-                    ? common.AppCommonScreenSaverState.SCREEN_SAVER_ON
-                    : common.AppCommonScreenSaverState.SCREEN_SAVER_OFF,
-                () => undefined,
-                warn
-            );
-        } catch {
-            warn();
-        }
-    };
     const sync = () =>
         set(document.hidden || video.paused || video.ended || !!video.error);
     const release = () => set(true);

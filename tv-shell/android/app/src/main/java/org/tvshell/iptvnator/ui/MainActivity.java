@@ -50,6 +50,7 @@ import org.tvshell.iptvnator.R;
 import org.tvshell.iptvnator.ShellApp;
 import org.tvshell.iptvnator.backend.DiagnosticRedactor;
 import org.tvshell.iptvnator.backend.ShellSite;
+import org.tvshell.iptvnator.backend.TvAppSite;
 import org.tvshell.iptvnator.server.TvShellServer;
 
 import java.util.Collections;
@@ -98,6 +99,8 @@ public class MainActivity extends ComponentActivity {
     private HostedServerInspection serverInspection;
 
     private String effectiveLibraryOrigin() {
+        // The TV app never loads a hosted library: it reaches a home server itself.
+        if (tvDevice) return "";
         String preferred = prefs.hostedOrigin();
         return preferred.equals(offlineOrigin) ? "" : preferred;
     }
@@ -481,7 +484,8 @@ public class MainActivity extends ComponentActivity {
             return;
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-            || (!loadedConnection.isEmpty() && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))) {
+            || ((tvDevice || !loadedConnection.isEmpty()) && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))) {
+            // The TV app learns where the backend is from a document-start script.
             showError(getString(loadedConnection.isEmpty() ? R.string.webview_bridge_unavailable : R.string.hosted_webview_upgrade));
             return;
         }
@@ -605,10 +609,22 @@ public class MainActivity extends ComponentActivity {
                 + ";window.__tvShellViewport=\"" + ShellSite.viewport(loadedLayoutWidth, loadedScreenWidth) + "\";\n";
             shellScript = WebViewCompat.addDocumentStartJavaScript(webView,
                 "if (window === window.top) {\n" + bootstrap + bytes.toString("UTF-8") + "\n" + tvScript + "\n}", Collections.singleton(origin));
+        } else if (tvDevice && server != null && server.servesTvApp()) {
+            shellScript = WebViewCompat.addDocumentStartJavaScript(webView,
+                "if (window === window.top) {\n" + tvAppServiceScript(origin) + "}", Collections.singleton(origin));
         } else if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             shellScript = WebViewCompat.addDocumentStartJavaScript(webView,
                 "if (window === window.top) {\n" + libraryConnectionScript(false) + "}", Collections.singleton(origin));
         }
+    }
+
+    /**
+     * The loopback backend for the TV app's device gateway ({@code AndroidDeviceService} in
+     * libs/tv/data-access): its provider routes under {@code /api} and the process's token.
+     */
+    private static String tvAppServiceScript(String origin) {
+        return "window.__iptvnatorAndroid=Object.freeze({protocol:1,url:" + JSONObject.quote(origin + "/api")
+            + ",token:" + JSONObject.quote(ShellApp.sessionToken()) + "});\n";
     }
 
     private String libraryConnectionScript(boolean hosted) {
@@ -740,7 +756,7 @@ public class MainActivity extends ComponentActivity {
     /** The page never reported itself ready (or cannot be parsed): the error panel with the diagnostics. */
     private void showLoadTimeout() {
         if (pageReady || errorPanel.getVisibility() == View.VISIBLE) return;
-        String message = getString(R.string.load_timeout);
+        String message = getString(tvDevice ? R.string.tv_app_load_timeout : R.string.load_timeout);
         if (lastConsoleError != null) message += "\n" + lastConsoleError;
         showError(message);
     }
@@ -833,7 +849,10 @@ public class MainActivity extends ComponentActivity {
                         openSettings();
                     }
                 } else if (action == KeyEvent.ACTION_UP) {
-                    if (!menuLongPressFired) js("window.__tvShell && window.__tvShell.menu()");
+                    if (!menuLongPressFired) {
+                        if (tvDevice) tvAppKey("ContextMenu");
+                        else js("window.__tvShell && window.__tvShell.menu()");
+                    }
                     menuLongPressFired = false;
                 }
                 return true;
@@ -895,6 +914,11 @@ public class MainActivity extends ComponentActivity {
             finishAffinity();
             return;
         }
+        if (tvDevice) {
+            // The TV app walks its own history and exits through the bridge from Home.
+            tvAppKey("BrowserBack");
+            return;
+        }
         js("window.__tvShell ? window.__tvShell.back() : (history.length > 1 ? (history.back(), true) : false)");
     }
 
@@ -929,7 +953,29 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void media(String action) {
+        if (tvDevice) {
+            switch (action) {
+                case "playpause": tvAppKey("MediaPlayPause"); break;
+                case "play": tvAppKey("MediaPlay"); break;
+                case "pause": tvAppKey("MediaPause"); break;
+                case "stop": tvAppKey("MediaStop"); break;
+                case "rewind": tvAppKey("MediaRewind"); break;
+                case "fastforward": tvAppKey("MediaFastForward"); break;
+                default: break;
+            }
+            return;
+        }
         js("window.__tvShell && window.__tvShell.media('" + action + "')");
+    }
+
+    /**
+     * Delivers a remote key that never reaches the page as a key event (Back, Menu, media keys) to
+     * the TV app: the standard DOM key, dispatched on the focused element so that dialogs and
+     * lists see it before the document does. Callers pass constant key names only.
+     */
+    private void tvAppKey(String key) {
+        js("(function(){var t=document.activeElement||document.body;['keydown','keyup'].forEach(function(type){"
+            + "t.dispatchEvent(new KeyboardEvent(type,{key:'" + key + "',bubbles:true,cancelable:true}));});})()");
     }
 
     private void js(String script) {
@@ -1478,6 +1524,7 @@ public class MainActivity extends ComponentActivity {
     }
 
     private int selectedLayoutWidth() {
+        if (tvDevice) return TvAppSite.LAYOUT_WIDTH;
         return prefs.useTvLayout(this) ? prefs.layoutWidth() : ShellSite.DEVICE_VIEWPORT;
     }
 
