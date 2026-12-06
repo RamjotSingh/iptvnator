@@ -1,7 +1,8 @@
 name: Build TV shell APK
 
-# Builds the IPTVnator PWA from this repository, bundles it into the Fire TV /
-# Android TV shell (tv-shell/), runs the shell's backend tests and publishes the
+# Builds the IPTVnator PWA and TV app from this repository, bundles them into the
+# Fire TV / Android TV shell (tv-shell/: TV devices open the TV app, other
+# devices the PWA), runs the shell's backend tests and publishes the
 # APK as a workflow artifact and, on manual dispatch with `create_release`
 # ticked, as a GitHub release.
 # By default that release is a pre-release never marked "Latest": in the
@@ -23,6 +24,9 @@ on:
   pull_request:
     paths:
       - "tv-shell/**"
+      # the TV app the shell opens on TV devices
+      - "apps/tv/**"
+      - "libs/tv/**"
       - ".github/workflows/build-tv-shell-apk.yml"
       # a parser upgrade must regenerate the Java port's fixtures
       - "package.json"
@@ -31,6 +35,8 @@ on:
     branches: [master]
     paths:
       - "tv-shell/**"
+      - "apps/tv/**"
+      - "libs/tv/**"
       - ".github/workflows/build-tv-shell-apk.yml"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -109,6 +115,20 @@ jobs:
         run: |
           set -euo pipefail
           "$SHELL_DIR/scripts/bundle-pwa.sh" dist/apps/web
+
+      # Android TV and Fire TV open the TV app instead of the PWA.
+      - name: Build the TV app
+        shell: bash
+        env:
+          NX_TASKS_RUNNER_DYNAMIC_OUTPUT: false
+        run: |
+          set -euo pipefail
+          pnpm nx build tv --skip-nx-cache
+          test -f dist/apps/tv/index.html
+
+      - name: Bundle the TV app into the shell
+        shell: bash
+        run: node "$SHELL_DIR/scripts/bundle-tv.mjs" dist/apps/tv
 
       # The two remote-control suites drive the PWA just built, served by the
       # Node twin of the loopback server, with nothing but remote keys.

@@ -1,6 +1,7 @@
 # IPTVnator TV
 
-This is the Preact/Vite client shared by LG webOS and Samsung Tizen. Read the
+This is the Preact/Vite client shared by LG webOS, Samsung Tizen, and Android
+TV and Fire TV (inside the Android shell, `tv-shell`). Read the
 [TV architecture](../../docs/architecture/tv-application.md) for runtime and
 provider contracts.
 
@@ -26,3 +27,6 @@ Settings.
 - `pnpm nx run tv:verify-build` checks the build and TV package inputs. Use the
   [development guide](../../docs/development/tv-development.md) for device checks,
   including native playback and physical remote behavior.
+- Changes to the Android seams (`android-shell.ts`, `android-video.ts`, the
+  platform files) also need `tv-shell/tests/android-tv-app.mjs` on an Android
+  TV emulator (see the [Android TV guide](../../docs/development/tv-development.md#android-tv-and-fire-tv)).

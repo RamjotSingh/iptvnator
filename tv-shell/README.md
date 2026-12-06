@@ -1,18 +1,23 @@
 # IPTVnator (Android and Fire TV)
 
-**IPTVnator for Android and Fire TV** is an experimental platform build. It runs the
-**IPTVnator browser app** on Android phones, tablets, TV boxes and Fire TV sticks.
-The Java backend is embedded in the APK for standalone use.
-The Android build shares the IPTVnator name and web interface with desktop
-and PWA builds. _[Version française](README.fr.md)._
+**IPTVnator for Android and Fire TV** is an experimental platform build. On
+Android TV and Fire TV it runs the **IPTVnator TV app**, the same app as on LG
+and Samsung TVs ([see below](#android-tv-and-fire-tv)). On Android phones and
+tablets, and on boxes that do not identify as TVs, it runs the **IPTVnator
+browser app**. The Java backend is embedded in the APK for standalone use.
+The Android build shares the IPTVnator name with desktop and PWA builds.
+_[Version française](README.fr.md)._
 
 ```
 APK
 ├── full-screen WebView ──► http://127.0.0.1:43330/   (loopback server, NanoHTTPD)
-│                              ├── /              IPTVnator PWA (assets/www, the Angular bundle)
-│                              ├── /tvshell/tv.js the remote-control layer injected into index.html
+│                              ├── /              TV devices: IPTVnator TV app (assets/tv)
+│                              │                  other devices: IPTVnator PWA (assets/www, the Angular bundle)
+│                              ├── /tvshell/tv.js the PWA's remote-control layer injected into index.html
 │                              └── /api/*         embedded backend: M3U parsing, Xtream and Stalker proxies
-└── Back / Menu / media keys → tv.js ; playback recovery → Media3 or Android app chooser
+│                                                 (the TV app's requests need its per-start token)
+├── TV app playback → Media3, drawn behind the transparent WebView
+└── Back / Menu / media keys → the TV app, or tv.js ; PWA playback recovery → Media3 or Android app chooser
 ```
 
 > Experimental shell maintained in this repository (`tv-shell/`): it embeds the
@@ -28,6 +33,32 @@ cancellation before the connection opens as well as during the download. HTTPS
 imports use the platform-enabled TLS versions and cipher suites, like refreshes.
 The browser reference server also stops the provider download when the client
 disconnects, including after a redirect.
+
+## Android TV and Fire TV
+
+The APK opens the IPTVnator TV app on devices that identify as TVs (a TV
+interface or Android TV's leanback launcher, without a touchscreen). It is the
+same app as on LG and Samsung TVs, made for the remote; its design is described
+in [the TV application contract](../docs/architecture/tv-application.md).
+
+- **First start**: add your sources under **Sources** (M3U, Xtream or
+  Stalker). Sources saved by earlier versions, which opened the browser app on
+  TVs, are not carried over.
+- **Provider requests** go through the backend built into the APK, so nothing
+  has to run elsewhere: leave **IPTVnator backend URL** empty. A home server
+  entered there is used instead.
+- **Playback** uses the built-in Media3 player: HLS, MPEG-TS and whatever the
+  device decodes. There is no external player.
+- **Remote**: the D-pad and OK move and select, Back goes back and leaves the
+  app from Home, and the media keys control playback. Hold Back, or long-press
+  Menu, for the shell's own settings: remote debugging, erasing the app's data
+  and the device diagnostics.
+- **Diagnostics**: **Settings › Diagnostics** lists what the app and the
+  built-in backend did recently, without addresses or sign-in details.
+- **Limits**: a catalog list may reach 128 MiB, and a playlist 64 MiB with its
+  converted list up to 128 MiB; a larger one is reported as too large.
+
+Phones and tablets keep the browser app, which the rest of this guide covers.
 
 ## Hosted library connection
 
@@ -312,9 +343,13 @@ and actual playlist titles.
   forwarding their original text; each diagnostic is capped at 4,000 characters.
 - Cleartext traffic is allowed on purpose: the app's own origin is
   `http://127.0.0.1` and most IPTV portals and streams are plain `http`.
-- Known limitation: any other app on the device can reach the loopback server
-  and make it fetch provider URLs. There is no secret between the WebView and
-  the server yet.
+- While the TV app is served (Android TV and Fire TV), every `/api` request
+  needs a random token that the shell creates for each app process and gives
+  only to its own page, compared in constant time; other requests get 401. The
+  TV app's embedded player accepts no stream URL with embedded credentials.
+- Known limitation of the browser app (phones and tablets): any other app on
+  the device can reach the loopback server and make it fetch provider URLs.
+  There is no secret between that page and the server yet.
 
 ## Building the APK
 
@@ -348,11 +383,13 @@ the shared IPTVnator artwork. Regenerate them with
 ### Locally (Android Studio or the command line)
 
 ```bash
-# 1. the PWA, from the repository root
+# 1. the PWA and the TV app, from the repository root
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm nx build web --configuration=pwa
-# 2. copy it into the shell
+pnpm nx build tv
+# 2. copy them into the shell
 tv-shell/scripts/bundle-pwa.sh dist/apps/web
+node tv-shell/scripts/bundle-tv.mjs dist/apps/tv
 # 3. the APK (JDK 17 + Android SDK 36 + NDK r28c; macOS or x86-64 Linux)
 sdkmanager "platforms;android-36" "ndk;28.2.13676358"
 cd tv-shell/android && ./gradlew :backend:check :app:assembleRelease
@@ -389,14 +426,15 @@ built-in player. The workflow always builds the extension.
    adb connect 192.168.x.x        # the stick's IP: Settings → My Fire TV → About → Network
    adb install -r iptvnator-tv-shell-0.1.0-xxxxxxx.apk
    ```
-4. Start *IPTVnator*. Add a source: **Sources → Add M3U / Add
-   Xtream / Add Stalker**; OK on a text field opens the Fire TV keyboard.
-5. Install **VLC for Android** (Appstore) for `.ts` streams.
+4. Start *IPTVnator*. Add a source: **Sources**, then **M3U**, **XTREAM** or
+   **STALKER**; OK on a text field opens the Fire TV keyboard.
 
 ## Remote keys
 
-Android TV and Fire TV also show the system pointer when you use a mouse or
-an air mouse. The D-pad still moves the focus ring.
+These keys drive the browser app; for the TV app on Android TV and Fire TV,
+see [above](#android-tv-and-fire-tv). Android devices also show the system
+pointer when you use a mouse or an air mouse. The D-pad still moves the focus
+ring.
 
 | Remote | Action |
 | --- | --- |
@@ -492,7 +530,8 @@ WWW=/path/to/dist/apps/web tv-shell/devserver/run-dev.sh        # http://127.0.0
 node tv-shell/tests/tv-remote.mjs ; node tv-shell/tests/tv-longlist.mjs
 
 # native document-picker regression: a debug APK must already be installed
-# on an English-language Android emulator (physical devices are excluded)
+# on an English-language Android emulator (physical devices are excluded).
+# These browser-app checks need a phone or tablet emulator: TV emulators open the TV app.
 ANDROID_HOME=/path/to/sdk node tv-shell/tests/android-file-input.mjs emulator-5554
 
 # native bridge isolation and main-frame commands
@@ -508,6 +547,9 @@ ANDROID_HOME=/path/to/sdk node tv-shell/tests/android-background-media.mjs emula
 # to check that the recovery action opens the chooser with a preferred player set.
 # On a phone emulator, also set TVSHELL_TEST_PREFERRED_PLAYER_LABEL to the handler's label.
 ANDROID_HOME=/path/to/sdk node tv-shell/tests/android-native-playback.mjs emulator-5554
+# the TV app on an Android TV emulator (clears the app's data; requires ffmpeg):
+# token gateway, relayed lists, playlists, HLS and MPEG-TS playback, keys, Diagnostics, exit
+ANDROID_HOME=/path/to/sdk node tv-shell/tests/android-tv-app.mjs emulator-5554
 # the real Java backend on the JDK, without Android (same classes as the APK)
 cd tv-shell/android && ./gradlew :backend:check
 # regenerate the parser fixtures after an iptv-playlist-parser upgrade
@@ -519,26 +561,32 @@ node tv-shell/tools/gen-parser-fixtures.mjs
 ```
 tv-shell/
 ├── android/                 Gradle project
-│   ├── backend/             pure-Java library: M3U parser, /api routes, Xtream/Stalker helpers (+ JVM tests)
-│   └── app/                 Android app: NanoHTTPD server, WebView, settings, JS bridge, external player
+│   ├── backend/             pure-Java library: M3U parser, /api routes, Xtream/Stalker helpers, the TV app's
+│   │                        streaming relay and service log (+ JVM tests)
+│   └── app/                 Android app: NanoHTTPD server, WebView, settings, JS bridge, external player,
+│       │                    the TV app's embedded Media3 player
 │       ├── debug.keystore   versioned debug signing key (password "android")
 │       └── src/main/assets/tvshell/   tv.js (the remote-control layer) and THIRD-PARTY-NOTICES.txt
 ├── devserver/               reference backend in Node + mock provider, to develop and test on a PC
 ├── tests/                   Playwright tests: driving the real app with remote keys
 ├── tools/                   parser fixture generator (from the real JS parser)
-└── scripts/bundle-pwa.sh    copies the built PWA into the assets
+├── scripts/bundle-pwa.sh    copies the built PWA into the assets (assets/www)
+└── scripts/bundle-tv.mjs    copies the built TV app into the assets (assets/tv)
 ```
 
 ## Status and limitations
 
 - Experimental; tested on a Fire TV Stick Lite (Fire OS 7, 1 GB). Generic icon
   and banner; `versionName` is bumped by hand.
+- The TV app on Android TV and Fire TV has been checked on the Android TV
+  emulator (API 34) only so far.
 - Only `http`/`https` provider URLs; no EPG, downloads or embedded MPV (PWA
   limits).
-- Playlists and portal answers larger than an eighth of the app's memory (about
-  32 MB on a 1 GB stick) are refused with `ERR_RESPONSE_TOO_LARGE`.
-- The loopback server is reachable by other apps on the device (see the
-  security model).
+- In the browser app, playlists and portal answers larger than an eighth of
+  the app's memory (about 32 MB on a 1 GB stick) are refused with
+  `ERR_RESPONSE_TOO_LARGE`.
+- In the browser app, the loopback server's provider routes are reachable by
+  other apps on the device (see the security model).
 
 ## Troubleshooting
 

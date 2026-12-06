@@ -215,6 +215,49 @@ manual entry and phone setup remain available. Video remains the shared HTML
 acceptance. Root Back exits immediately like LG; Store submission's confirmation
 policy is a maintainer follow-up in the checklist.
 
+## Android TV and Fire TV
+
+The Android shell (`tv-shell`) bundles this build and opens it on TV devices;
+see the [TV architecture](../architecture/tv-application.md#android-tv-and-fire-tv).
+It needs JDK 17 and the Android SDK (platform 36, build tools, platform tools
+and the emulator); the [shell README](../../tv-shell/README.md#locally-android-studio-or-the-command-line)
+lists the versions. Build and install a debug APK from the repository root:
+
+```sh
+pnpm nx build tv
+node tv-shell/scripts/bundle-tv.mjs dist/apps/tv
+# the PWA is bundled too: pnpm nx build web --configuration=pwa, then tv-shell/scripts/bundle-pwa.sh dist/apps/web
+cd tv-shell/android
+./gradlew :backend:check :app:assembleDebug -PtvshellSkipFfmpeg=true
+adb -e install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+`-PtvshellSkipFfmpeg=true` leaves out the Media3 FFmpeg audio extension, whose
+build script runs on macOS and Linux only; CI builds keep it.
+
+For an emulator, install an Android TV system image (for example
+`system-images;android-34;android-tv;x86`) and create an AVD with the `tv_1080p`
+device. It needs hardware acceleration: on Windows, the Android Emulator
+hypervisor driver (AEHD) or Hyper-V; do not run it beside the LG (VirtualBox)
+or Samsung (HAXM) emulators. The emulator reaches the host's loopback services
+at `10.0.2.2`; `adb reverse tcp:<port> tcp:<port>` makes a host port appear on
+the emulator's own `127.0.0.1`.
+
+`tv-shell/tests/android-tv-app.mjs` drives the installed APK through
+Playwright's Android support with synthetic providers and ffmpeg-generated
+media: the token gateway, a 70 MB relayed movie list, playlist conversion, HLS
+and MPEG-TS playback in Media3, remote media keys, Back, Diagnostics and exit.
+It clears the app's data first:
+
+```sh
+ANDROID_HOME=/path/to/sdk node tv-shell/tests/android-tv-app.mjs emulator-5554
+```
+
+**Settings › Diagnostics** shows the app's and the shell's logs. For the page
+itself, enable remote debugging in the shell's settings (hold Back) and open
+`chrome://inspect`; `adb logcat -s TvShell chromium` shows the shell's log.
+Physical Android TV and Fire TV devices are not yet checked.
+
 ## Synthetic screenshots
 
 Update to the intended source revision and install frozen dependencies before

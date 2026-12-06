@@ -9,6 +9,8 @@ Samsung Tizen TV uses the same client/build, with a minimum of Tizen 5.5
 68 floor; see Samsung's [engine table](https://developer.samsung.com/smarttv/develop/specifications/web-engine-specifications.html).
 The [community device report](../development/tv-tizen-validation.md#community-device-test)
 records verified scenarios on a Samsung Q60C with Tizen 9.0 and remaining checks.
+Android TV and Fire TV run the same build inside the Android shell
+(`tv-shell`); see [Android TV and Fire TV](#android-tv-and-fire-tv).
 
 ## Runtime and ownership
 
@@ -27,7 +29,8 @@ records verified scenarios on a Samsung Q60C with Tizen 9.0 and remaining checks
   Angular imports must continue to use the existing data-access wrappers.
 - `tv-webos-service` (`apps/tv-webos-service`): the webOS JS service packaged
   with the LG app. It serves the provider routes on loopback; see
-  [Provider gateways](#provider-gateways).
+  [Provider gateways](#provider-gateways). On Android TV and Fire TV the
+  shell's embedded Java backend plays this part.
 
 The Vite build targets `chrome68`, emits a single classic deferred IIFE and
 relative assets for packaged `file://` launch. Runtime module inspection rejects
@@ -374,9 +377,53 @@ device. The webOS TV 26 Simulator runs the app and its service (with its own
 Node, a no-op activity manager and no ACG), which covers the app–service
 handshake only.
 
-Another TV shell adds its `DeviceServiceLocator` to `deviceServiceLocator()`.
-An Android TV variant can reuse the Android shell's embedded Java backend, which
-already serves these routes on loopback.
+Another TV shell adds its `DeviceServiceLocator` to `deviceServiceLocator()`,
+as the Android shell does.
+
+#### Android TV and Fire TV
+
+The Android shell (`tv-shell`) opens the TV app on TV devices (`Prefs.isTvDevice`:
+a television UI mode or leanback, without a touchscreen) and the PWA everywhere
+else. `TvAppSite` serves the bundled `apps/tv` build on the shell's loopback
+origin at the 1920 px canvas. Sources saved in the PWA are not carried over: a
+viewer adds them again in the TV app.
+
+The shell's embedded Java backend is the TV app's device service. Before the
+page loads, the shell publishes `window.__iptvnatorAndroid`: `protocol: 1`, the
+`/api` URL on `127.0.0.1` and a random 32-byte token created for each app
+process. `androidShellService()` (`libs/tv/data-access/src/android-shell.ts`)
+accepts only that shape, and `deviceServiceLocator()` returns it. While the TV
+app is served, every `/api` request needs that Bearer token; others get the
+shared `GATEWAY_TOKEN_REJECTED` answer. The PWA sends no token, and its routes
+keep their buffered behaviour.
+
+For the TV app the backend answers as the webOS service does
+(`ProviderRelay`, `PlaylistStream` and `ServiceLog` in
+`tv-shell/android/backend`). Xtream and Stalker JSON lists are relayed as they
+arrive under the same 128 MiB cap, with raw control characters inside JSON
+strings escaped, which hand-made panel answers hold and `JSON.parse` rejects.
+Other answers and discovery probes are parsed whole, up to 4 MiB. Playlists are
+converted while they arrive (64 MiB of playlist, 128 MiB of document). Relayed
+replies carry `X-Iptvnator-Reply`; the last 32 cut at the cap answer
+`GET /api/replies/<id>`; `GET /api/log` serves the newest 300 events. A relayed
+reply closes its connection when it ends, so a cut reaches the app as a body
+that breaks off rather than one that never ends. On the Android TV emulator
+(API 34, 512 MB app heap) a 200,000-title movie list (70 MB) loaded in about
+6 seconds with the shell's Java heap below 20 MB; held whole, it was refused at
+the earlier cap of 64 MB or an eighth of the heap. Converting a 200,000-entry
+playlist (36 MB, a 115 MB document) took that heap to 180 MB whole and keeps
+it near 10 MB as the playlist arrives; the WebView renderer still holds the
+document, as webOS does.
+
+The page talks to the shell through its `TvShell` bridge
+(`androidShellCommand`): `onReady` once the first frame is painted, `exitApp`
+for Back on Home, and `setKeepScreenOn` from the screensaver binding. The shell
+passes Back, Menu and the media keys to the page as DOM keys (`BrowserBack`,
+`ContextMenu`, `MediaPlayPause` and the other media key names). Playback uses
+Media3; see [Playback and local data](#playback-and-local-data).
+`tv-shell/tests/android-tv-app.mjs` checks the token, relayed lists, playlists,
+HLS and MPEG-TS playback, keys, Diagnostics and exit on an Android TV emulator;
+physical devices are not yet checked.
 
 Xtream retains URL normalization, account status, complete VOD stream-ID and
 extension or explicit HTTP(S) direct-address candidates, Unicode/base64 EPG and
@@ -446,9 +493,11 @@ account. Where local storage refuses the log, it stays in memory for the
 session.
 
 In `device` mode the panel also reads the TV service's log from its
-token-protected `GET /log` route (`apps/tv-webos-service/src/service-log.ts`):
+token-protected `GET /log` route (`apps/tv-webos-service/src/service-log.ts`,
+or `ServiceLog` in the Android shell):
 the newest 300 events with route, API action, relayed size, duration, failure
-code and the service's memory, plus listen, connect and idle-close events. It
+code and the service's memory, plus listen, connect and idle-close events (the
+Android shell logs its start, refused tokens and its own failures instead). It
 holds no provider address, account or target ID and lives until the service
 stops. A service that stopped answering is located once more for the panel, as
 for provider requests. The panel also shows the connection mode, network state, origin storage
@@ -669,6 +718,14 @@ identity and catalog page. Controls appear on demand; remote media keys and
 native VOD seeking use the same adapter. In fullscreen, Space and clicking
 the picture toggle playback or restart an ended title. The seek slider keeps
 its arrow keys, and an open dialog keeps its own Space activation.
+On Android TV and Fire TV the shell plays streams with Media3 rather than the
+WebView: `installAndroidVideo` (`libs/tv/data-access/src/android-video.ts`)
+makes the one element a proxy that sends `load`, `play`, `pause`, `stop`,
+`seek` and the picture's box (in CSS pixels of the 1920 canvas) to the shell,
+and turns the shell's state reports (`iptvnator:android-media`) back into the
+element's properties and media events. The shell draws the picture behind the
+WebView, which turns transparent where the picture shows (`data-native-video`
+on the root element), so the app's own controls stay on top.
 Failed fullscreen stream re-resolution retains the player surface and recovery
 controls. Source changes clear source-owned route filters and Back history;
 stale details return Home. Detail and playback requests reject another source's

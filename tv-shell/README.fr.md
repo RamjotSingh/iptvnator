@@ -1,13 +1,15 @@
 # IPTVnator — Fire TV Stick / Android TV
 
-**IPTVnator pour Android TV / Fire TV** est une version expérimentale : elle
-fait tourner **IPTVnator** (la PWA construite depuis ce dépôt) sur un Fire TV
-Stick ou une box Android TV, pilotable à la télécommande, **sans serveur à
-héberger** : le backend web est réimplémenté en Java et embarqué dans l'APK.
-Cette version partage le nom et l'interface web d'IPTVnator avec les versions
-pour ordinateur et PWA. La documentation de référence
-(architecture, modèle de sécurité, développement) est dans [`README.md`](README.md) ;
-cette page résume l'installation, les touches et le dépannage.
+**IPTVnator pour Android TV / Fire TV** est une version expérimentale. Sur un
+Fire TV Stick ou une box Android TV, elle ouvre **l'app TV d'IPTVnator**, la
+même que sur les téléviseurs LG et Samsung, pilotable à la télécommande,
+**sans serveur à héberger** : le backend web est réimplémenté en Java et
+embarqué dans l'APK. Sur téléphone et tablette, elle ouvre l'app navigateur
+d'IPTVnator (la PWA construite depuis ce dépôt). Cette version partage le nom
+d'IPTVnator avec les versions pour ordinateur et PWA. La documentation de
+référence (architecture, modèle de sécurité, développement) est dans
+[`README.md`](README.md) ; cette page résume l'installation, les touches et le
+dépannage.
 
 ## Installer sur le Fire TV Stick
 
@@ -22,9 +24,11 @@ cette page résume l'installation, les touches et le dépannage.
    adb connect 192.168.x.x        # IP du Stick : Paramètres → Mon Fire TV → À propos → Réseau
    adb install -r iptvnator-tv-shell-0.1.0-xxxxxxx.apk
    ```
-4. Lancez *IPTVnator*. Ajoutez une source : **Sources → Add M3U /
-   Add Xtream / Add Stalker** ; OK sur un champ texte ouvre le clavier Fire TV.
-5. Installez **VLC pour Android** (Appstore) pour les flux `.ts`.
+4. Lancez *IPTVnator*. Ajoutez une source : **Sources**, puis **M3U**,
+   **XTREAM** ou **STALKER** ; OK sur un champ texte ouvre le clavier Fire TV.
+   Laissez **IPTVnator backend URL** vide : le backend embarqué suffit.
+5. Les sources enregistrées par les versions précédentes, qui ouvraient l'app
+   navigateur sur la TV, ne sont pas reprises : ajoutez-les à nouveau.
 
 Sans secrets de signature (`TVSHELL_KEYSTORE_B64`, `TVSHELL_KEYSTORE_PASSWORD`,
 `TVSHELL_KEY_ALIAS`, `TVSHELL_KEY_PASSWORD`), les APK publiés par le workflow
@@ -38,6 +42,7 @@ l'app desktop casserait sa mise à jour automatique).
 
 ## Téléphones et tablettes Android
 
+Sur téléphone et tablette, l'APK ouvre l'app navigateur.
 Dans **Paramètres → Connectivité**, saisissez l’adresse du serveur puis
 appuyez sur **Connecter**. Si le serveur demande un jeton d’accès,
 saisissez-le à l’invite. La configuration Docker par défaut convient. Pour
@@ -57,25 +62,31 @@ ou **TV**, ou activer le lecteur intégré expérimental dans **Lecture**. Le mo
 
 | Télécommande | Action |
 | --- | --- |
-| D-pad | se déplacer entre les éléments (flèche maintenue : un élément par image affichée) ; sur l'image : ◀ ▶ = recherche, ▲ ▼ = quitter l'image / contrôles ; dans un champ texte, les flèches déplacent le curseur tant qu'il peut bouger |
-| OK | activer ; sur l'image : plein écran ; sur un champ texte : clavier. Un appui maintenu vaut une activation |
-| Retour | fermer dialogue/menu → quitter le plein écran → page précédente → (2×) quitter l'app ; **appui long** : réglages de IPTVnator (télécommandes sans touche Menu) |
-| Menu | menu contextuel de l'élément ; sur l’image : options de lecture si Media3 est disponible, sinon ouvrir le flux dans un lecteur externe ; **appui long** : réglages de IPTVnator. La touche menu contextuel HDMI-CEC et Y d'une manette font de même |
-| ▶⏸ ⏪ ⏩ | lecture/pause, −15 s, +30 s |
+| D-pad | se déplacer entre les éléments |
+| OK | activer ; sur une chaîne : aperçu, puis plein écran |
+| Retour | revenir en arrière (plein écran, page) ; depuis l'accueil : quitter l'app ; **appui long** : réglages de IPTVnator |
+| Menu | **appui long** : réglages de IPTVnator |
+| ▶⏸ ⏪ ⏩ | lecture/pause, −10 s, +10 s |
+
+Sur téléphone et tablette, l'app navigateur a ses propres touches (voir
+[`README.md`](README.md#remote-keys)).
 
 ## Réglages de IPTVnator (appui long sur Menu ou sur Retour)
 
-Taille de l'interface (960 / 1280 / 1600 px), lecteur externe préféré,
-proposition automatique d'un lecteur externe, débogage à distance
-(`chrome://inspect`, désactivé par défaut), effacement des données, diagnostic
-(version du WebView, écran, port du serveur).
+Débogage à distance (`chrome://inspect`, désactivé par défaut), effacement des
+données et diagnostic (version du WebView, appareil, écran, port du serveur).
+Les sources, la lecture et le journal d'activité se règlent dans l'app TV
+elle-même (**Settings**).
 
 ## Dépannage
 
-Le **diagnostic** (appui long sur Menu ou Retour, ou l'écran d'erreur) donne la version du
-moteur Chrome du WebView, l'appareil, le port du serveur embarqué et la ligne
-« Écran » (pixels, densité, largeur en px CSS, largeur de layout). Joignez-le à
-tout rapport. Depuis un PC :
+Dans l'app, **Settings › Diagnostics** liste ce que l'app TV et le backend
+embarqué ont fait récemment (requêtes, tailles, erreurs), sans adresses ni
+identifiants : photographiez cet écran pour un rapport. Le **diagnostic** de
+l'appareil (appui long sur Menu ou Retour, ou l'écran d'erreur) donne la
+version du moteur Chrome du WebView, l'appareil, le port du serveur embarqué et
+la ligne « Écran » (pixels, densité, largeur en px CSS, largeur de layout).
+Joignez les deux à tout rapport. Depuis un PC :
 
 ```bash
 adb connect 192.168.x.x
@@ -98,12 +109,10 @@ adb shell dumpsys package com.amazon.webview.chromium | grep versionName
 
 ### Démarrage
 
-- **« Le lecteur n'a pas pu être chargé »** après 30 à 60 s : la page n'a pas démarré.
-  Si la version Chrome affichée est inférieure à **94**, le WebView ne peut pas
-  exécuter le bundle Angular ; mettez à jour « Amazon WebView » via l'Appstore
-  (GeckoView serait la solution de repli). Entre 94 et 110, l'app fonctionne
-  avec des couleurs dégradées. La dernière erreur console est affichée sous le
-  message.
+- **« L'application TV n'a pas démarré à temps »** : la page n'a pas démarré.
+  L'app TV demande un moteur Chrome 68 ou plus récent ; si la version affichée
+  est plus ancienne, mettez à jour « Amazon WebView » ou « Android System
+  WebView ». La dernière erreur console est affichée sous le message.
 - **« La vue web du système est indisponible »** : Amazon WebView / Android
   System WebView est en cours de mise à jour ou désactivé. Attendez une minute
   puis Réessayer, ou mettez-le à jour (réactivez-le).
@@ -115,45 +124,36 @@ adb shell dumpsys package com.amazon.webview.chromium | grep versionName
   IPTVnator ; rien n'est perdu. N'ajoutez pas vos sources en attendant : elles
   resteraient sur le port temporaire.
 - **« Le lecteur a été relancé après avoir manqué de mémoire »** : le rendu web a
-  été tué par le système ; la page se recharge. Si cela se répète, réduisez la
-  playlist (catégories masquées dans IPTVnator). Après une fermeture par
+  été tué par le système ; la page se recharge. Si cela se répète, utilisez une
+  source plus petite. Après une fermeture par
   Android en arrière-plan, l'app rouvre sur la page affichée.
 
 ### Affichage
 
-- **L'image ne tient pas dans l'écran, ou est trop petite** : la mise à l'échelle
-  est `px CSS ÷ largeur de layout` (Fire TV 1080p : 960 ÷ 1280 = 0,75). Vérifiez
-  la ligne « Écran » du diagnostic et changez *Taille de l'interface* (960 =
-  grande, 1280 = normale, 1600 = dense). Si l'affichage reste coupé, rapportez
-  la ligne « Écran » et le build.
+- **L'image ne tient pas dans l'écran** : l'app TV dessine une page de 1920 px
+  mise à l'échelle de l'écran. Si l'affichage reste coupé, rapportez la ligne
+  « Écran » du diagnostic et le build.
 
 ### Télécommande
 
 - **Une touche ne fait rien** : `adb shell getevent -l` montre le code envoyé ;
-  les touches interceptées sont dans `MainActivity.dispatchKeyEvent`, le reste
-  va à la page (`tv.js`).
+  le shell transmet Retour, Menu et les touches média à l'app TV
+  (`MainActivity.dispatchKeyEvent`).
 - **Pas de touche Menu** (Google TV, la plupart des box Android TV) : appui long
   sur Retour pour les réglages de IPTVnator.
-- **Plus de focus visible** : appuyez sur une flèche. Retour ferme d'abord
-  dialogues et menus, puis remonte l'historique, puis quitte (deux appuis).
+- **Plus de focus visible** : appuyez sur une flèche. Retour ferme d'abord le
+  plein écran et les dialogues, revient ensuite à l'accueil, puis quitte l'app.
 - **Pas de clavier sur un champ** : OK sur le champ ouvre le clavier Fire TV ;
   sinon `adb shell input text "..."`.
 
 ### Lecture
 
-- Si l’image est noire ou le flux est sans son, ouvrez **Options de lecture**,
-  puis choisissez **Ouvrir dans le lecteur intégré**. Activez Media3 dans les
-  réglages Android de l’application pour afficher cette option. Pour Xtream,
-  vous pouvez aussi choisir le format de sortie `m3u8` dans les réglages de la
-  playlist.
-- En cas d’erreur de lecture, utilisez les actions affichées dans la vidéo.
-  En cas d’erreur réseau, relancez la connexion. Après une erreur de format,
-  Android propose **Ouvrir dans un lecteur externe** s’il trouve un lecteur
-  installé capable d’ouvrir le flux.
-- **« Error, something went wrong (ERR_RESPONSE_TOO_LARGE) »** à l'ajout d'une
-  source : la playlist ou la réponse du portail dépasse ce que l'appareil peut
-  tenir en mémoire (environ 32 Mo sur un Stick de 1 Go) ; utilisez un export
-  plus petit (un pays, sans VOD) ou un portail Xtream.
+- L'app TV lit les flux dans le lecteur intégré (Media3) : HLS, MPEG-TS et les
+  formats que l'appareil décode ; il n'y a pas de lecteur externe. Si l'image
+  reste noire ou le flux sans son, l'appareil ne décode pas ce format.
+- **« This list is too large to load »** : une liste du catalogue dépasse
+  128 Mio, ou une playlist 64 Mio (128 Mio une fois convertie) ; utilisez un
+  export plus petit (un pays, sans VOD) ou un portail Xtream.
 - **L'écran de veille démarre sur une liste** : voulu ; l'écran reste allumé
   pendant la lecture d'un flux.
 
