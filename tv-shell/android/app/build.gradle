@@ -88,11 +88,22 @@ tasks.register('buildMedia3Ffmpeg', Exec) {
     inputs.property 'minSdk', android.defaultConfig.minSdk
     outputs.dir ffmpegOutput
     doFirst {
+        if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')) {
+            throw new GradleException('The Media3 FFmpeg extension builds on macOS or Linux only. '
+                + 'For a local build without it, pass -PtvshellSkipFfmpeg=true.')
+        }
         commandLine 'bash', ffmpegBuildScript, android.ndkDirectory, android.defaultConfig.minSdk,
             ffmpegOutput.get().asFile
     }
 }
-tasks.named('preBuild').configure { dependsOn 'buildMedia3Ffmpeg' }
+// Local builds on a host that cannot run the script (Windows) may leave the extension
+// out. Media3 then uses the device's own decoders only: AC-3 that the device cannot
+// decode stays silent in the built-in player. CI and release builds keep the extension.
+if ((findProperty('tvshellSkipFfmpeg') ?: 'false').toString().toBoolean()) {
+    logger.warn('tvshellSkipFfmpeg: building without the Media3 FFmpeg audio extension.')
+} else {
+    tasks.named('preBuild').configure { dependsOn 'buildMedia3Ffmpeg' }
+}
 
 dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'

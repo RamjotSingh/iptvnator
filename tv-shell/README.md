@@ -370,6 +370,12 @@ under LGPL 2.1 or later. The exact sources and configure flags are pinned in
 [`scripts/build-media3-ffmpeg.sh`](scripts/build-media3-ffmpeg.sh). The APK workflow
 includes the matching FFmpeg source archive with its artifacts.
 
+That script runs on macOS and Linux only. On Windows, or for any local build
+that can do without the extension, add `-PtvshellSkipFfmpeg=true` to the Gradle
+command; the build then needs no NDK. Such a build plays audio only with the
+device's own decoders, so AC-3 the device cannot decode stays silent in the
+built-in player. The workflow always builds the extension.
+
 ## Installing on a Fire TV stick
 
 1. **Settings → My Fire TV → Developer options**: enable *Apps from unknown
