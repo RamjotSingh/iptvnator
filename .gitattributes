@@ -1,1 +1,3 @@
 apps/web-e2e/src/fixtures/playback/unsupported.mkv binary
+# Shell scripts keep LF on Windows checkouts too: bash (MSYS2, Git Bash) rejects CRLF.
+*.sh text eol=lf

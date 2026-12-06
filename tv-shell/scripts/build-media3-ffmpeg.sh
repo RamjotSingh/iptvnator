@@ -11,8 +11,23 @@ output=$3
 case "$(uname -s)" in
     Darwin) host=darwin-x86_64 ;;
     Linux) host=linux-x86_64 ;;
-    *) echo "Building the Media3 FFmpeg extension requires macOS or Linux." >&2; exit 1 ;;
+    # MSYS2 on Windows: the NDK's Windows toolchain ships bash wrappers for its compilers,
+    # and Gradle passes Windows paths.
+    MSYS_NT* | MINGW*)
+        host=windows-x86_64
+        ndk=$(cygpath -u "$ndk")
+        output=$(cygpath -u "$output")
+        ;;
+    *) echo "Building the Media3 FFmpeg extension requires macOS, Linux or MSYS2 on Windows." >&2; exit 1 ;;
 esac
+for tool in curl tar make cmp; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "Building the Media3 FFmpeg extension needs $tool (in MSYS2: pacman -S --needed make diffutils)." >&2
+        exit 1
+    fi
+done
+# shasum ships with macOS and Linux; MSYS2 has sha256sum.
+if command -v shasum >/dev/null 2>&1; then sha256=(shasum -a 256); else sha256=(sha256sum); fi
 toolchain="$ndk/toolchains/llvm/prebuilt/$host/bin"
 jobs=$(getconf _NPROCESSORS_ONLN)
 work=$(mktemp -d)
@@ -21,7 +36,7 @@ generated="$work/generated"
 
 archive="ffmpeg-$ffmpeg_version.tar.xz"
 curl --fail --location --silent --show-error --retry 2 "https://ffmpeg.org/releases/$archive" -o "$work/$archive"
-(cd "$work" && printf '%s  %s\n' "$ffmpeg_sha256" "$archive" | shasum -a 256 --check)
+(cd "$work" && printf '%s  %s\n' "$ffmpeg_sha256" "$archive" | "${sha256[@]}" --check)
 tar -xf "$work/$archive" -C "$work"
 ffmpeg="$work/ffmpeg-$ffmpeg_version"
 

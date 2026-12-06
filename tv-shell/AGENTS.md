@@ -35,4 +35,4 @@ F9 for Back, F10 for Menu, and F8 for Play/Pause.
   The browser-app checks need a phone or tablet emulator; on an Android TV
   emulator run `tv-shell/tests/android-tv-app.mjs` for the TV app.
   For a local APK build, follow the [JDK 17 and Android SDK instructions](README.md#locally-android-studio-or-the-command-line);
-  on Windows add `-PtvshellSkipFfmpeg=true`.
+  on Windows set up MSYS2 as described there, or add `-PtvshellSkipFfmpeg=true`.

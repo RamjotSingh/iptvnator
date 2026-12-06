@@ -82,23 +82,35 @@ android {
 }
 
 configurations { hostedTestRuntime }
+// Windows runs the script in MSYS2 (msys2.org) with make and diffutils installed there.
+def onWindows = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')
+def msys2Bash = new File((findProperty('tvshellMsys2Root') ?: 'C:/msys64').toString(), 'usr/bin/bash.exe')
 tasks.register('buildMedia3Ffmpeg', Exec) {
     inputs.file ffmpegBuildScript
     inputs.property 'ndkVersion', android.ndkVersion
     inputs.property 'minSdk', android.defaultConfig.minSdk
     outputs.dir ffmpegOutput
     doFirst {
-        if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('windows')) {
-            throw new GradleException('The Media3 FFmpeg extension builds on macOS or Linux only. '
-                + 'For a local build without it, pass -PtvshellSkipFfmpeg=true.')
+        def shell = ['bash']
+        if (onWindows) {
+            if (!msys2Bash.isFile()) {
+                throw new GradleException("The Media3 FFmpeg extension builds on Windows in MSYS2: install it in "
+                    + "${msys2Bash.parentFile.parentFile.parentFile} (or pass -PtvshellMsys2Root=<folder>), then run "
+                    + "pacman -S --needed make diffutils in it. For a local build without the extension, pass "
+                    + '-PtvshellSkipFfmpeg=true.')
+            }
+            // A login shell puts MSYS2's tools ahead of Windows' own tar and curl; it stays in this folder.
+            shell = [msys2Bash.path, '-l']
+            environment 'MSYSTEM', 'MSYS'
+            environment 'CHERE_INVOKING', '1'
         }
-        commandLine 'bash', ffmpegBuildScript, android.ndkDirectory, android.defaultConfig.minSdk,
-            ffmpegOutput.get().asFile
+        commandLine(*shell, ffmpegBuildScript, android.ndkDirectory, android.defaultConfig.minSdk,
+            ffmpegOutput.get().asFile)
     }
 }
-// Local builds on a host that cannot run the script (Windows) may leave the extension
-// out. Media3 then uses the device's own decoders only: a stream whose only audio is AC-3
-// the device cannot decode stops with an unsupported-track error in the built-in players.
+// Local builds that can do without the extension may leave it out, for example on Windows
+// without MSYS2. Media3 then uses the device's own decoders only: a stream whose only audio is
+// AC-3 the device cannot decode stops with an unsupported-track error in the built-in players.
 // CI and release builds keep the extension.
 if ((findProperty('tvshellSkipFfmpeg') ?: 'false').toString().toBoolean()) {
     logger.warn('tvshellSkipFfmpeg: building without the Media3 FFmpeg audio extension.')

@@ -390,7 +390,7 @@ pnpm nx build tv
 # 2. copy them into the shell
 tv-shell/scripts/bundle-pwa.sh dist/apps/web
 node tv-shell/scripts/bundle-tv.mjs dist/apps/tv
-# 3. the APK (JDK 17 + Android SDK 36 + NDK r28c; macOS or x86-64 Linux)
+# 3. the APK (JDK 17 + Android SDK 36 + NDK r28c; macOS, x86-64 Linux, or Windows with MSYS2)
 sdkmanager "platforms;android-36" "ndk;28.2.13676358"
 cd tv-shell/android && ./gradlew :backend:check :app:assembleRelease
 # → app/build/outputs/apk/release/app-release.apk (signed with the debug key)
@@ -407,12 +407,14 @@ under LGPL 2.1 or later. The exact sources and configure flags are pinned in
 [`scripts/build-media3-ffmpeg.sh`](scripts/build-media3-ffmpeg.sh). The APK workflow
 includes the matching FFmpeg source archive with its artifacts.
 
-That script runs on macOS and Linux only. On Windows, or for any local build
-that can do without the extension, add `-PtvshellSkipFfmpeg=true` to the Gradle
-command; the build then needs no NDK. Such a build decodes audio only with the
-device's own decoders: a stream whose only audio is AC-3 the device cannot
-decode stops with an unsupported-track error in the built-in players. The
-workflow always builds the extension.
+That script runs on macOS, Linux and, on Windows, in [MSYS2](https://www.msys2.org/):
+install MSYS2 in `C:\msys64` (or pass `-PtvshellMsys2Root=<folder>` to Gradle),
+then run `pacman -S --needed make diffutils` in it once; Gradle runs the script
+there. For any local build that can do without the extension, add
+`-PtvshellSkipFfmpeg=true` to the Gradle command; the build then needs no NDK.
+Such a build decodes audio only with the device's own decoders: a stream whose
+only audio is AC-3 the device cannot decode stops with an unsupported-track
+error in the built-in players. The workflow always builds the extension.
 
 ## Installing on a Fire TV stick
 

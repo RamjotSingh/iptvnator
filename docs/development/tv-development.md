@@ -232,8 +232,10 @@ cd tv-shell/android
 adb -e install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`-PtvshellSkipFfmpeg=true` leaves out the Media3 FFmpeg audio extension, whose
-build script runs on macOS and Linux only; CI builds keep it.
+`-PtvshellSkipFfmpeg=true` leaves out the Media3 FFmpeg audio extension (AC-3)
+and its NDK build, which needs macOS, Linux or MSYS2 on Windows (see the
+[shell README](../../tv-shell/README.md#locally-android-studio-or-the-command-line));
+CI builds keep it.
 
 For an emulator, install an Android TV system image (for example
 `system-images;android-34;android-tv;x86`) and create an AVD with the `tv_1080p`
